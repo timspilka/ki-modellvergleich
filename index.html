@@ -91,7 +91,26 @@ td.n,th.n{text-align:right;white-space:nowrap;padding-right:0}
 .stage iframe{position:absolute;top:0;left:0;border:0;background:#fff;transform-origin:0 0}
 .note{padding:20px max(3vw,16px) 40px;color:var(--grey);font-size:13px;max-width:90ch}
 @media(max-width:600px){.cols{grid-auto-columns:92vw}.ch .score{font-size:36px}}
+.tests{padding:16px max(3vw,16px) 14px;border-top:2px solid var(--ink)}
+.tests .tl{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;align-items:baseline;margin-bottom:10px}
+.tests .tl strong{font-size:15px}.tests .tl span{color:var(--grey);font-size:13px}
+.tbtns{display:flex;flex-wrap:wrap;gap:6px}
+.tbtns button{min-height:40px;padding:0 12px 0 6px;border-width:1px;font-size:14px;font-weight:600;gap:8px}
+.tbtns button kbd,.tl kbd{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 5px;border:1px solid currentColor;font:700 12px ui-monospace,Menlo,monospace;text-transform:uppercase}
+.tbtns button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+.tbtns .reset{margin-left:auto}
+.texp{margin:10px 0 0;font-size:14px;min-height:21px}.texp b{font-weight:700}
+.res{margin:0 16px 12px;padding:10px 12px;background:var(--soft);font-size:13px;border-left:4px solid var(--line)}
+.res[hidden]{display:none}
+.res.pass{border-color:var(--ok)}.res.fail{border-color:var(--red)}.res.run{border-color:var(--grey)}
+.res b{font-size:14px}.res.pass b{color:var(--ok)}.res.fail b{color:var(--red)}
+.res pre{margin:6px 0 0;padding:0;background:none;font-size:12px;max-height:9em;overflow:auto}
 </style>
+<section class="tests" aria-label="Test-Shortcuts">
+  <div class="tl"><strong>Test-Shortcuts</strong><span>Taste drücken oder klicken: der Test läuft in allen Lösungen gleichzeitig. <kbd>1</kbd>–<kbd>3</kbd> Aufgabe wechseln · <kbd>0</kbd> zurücksetzen</span></div>
+  <div class="tbtns" id="tbtns"></div>
+  <p class="texp" id="texp"></p>
+</section>
 <div class="bar2">
   <strong>Ergebnisse</strong>
   <div class="seg" id="seg" role="group" aria-label="Ansichtsbreite">
@@ -102,7 +121,7 @@ td.n,th.n{text-align:right;white-space:nowrap;padding-right:0}
   </div>
 </div>
 <main class="cols" id="cols" aria-label="Lösungen"></main>
-<p class="note">Bewertet von Claude Opus 5.5 mit automatisierten Tests (gleiche Eingaben für alle). Lösungen von Opus 5.5 selbst sind als Selbstbewertung markiert. Die Vorschauen laufen in einer abgeschotteten Umgebung; „Öffnen“ zeigt die Lösung in voller Grösse.</p>
+<p class="note">Bewertet von Claude Opus 5.5 mit automatisierten Tests (gleiche Eingaben für alle). Lösungen von Opus 5.5 selbst sind als Selbstbewertung markiert. Die Test-Shortcuts laden jede Lösung neu und geben dieselben Eingaben automatisch ein; „Öffnen“ zeigt die Lösung in voller Grösse.</p>
 
 <script src="daten.js"></script>
 <script>
@@ -116,7 +135,7 @@ const sorted = a => [...a.loesungen].sort((x, y) => y.punkte - x.punkte);
 const max = a => a.raster.reduce((s, r) => s + r[2], 0);
 
 function renderTabs(cur) {
-  $('tabs').innerHTML = A.map(a => `<a href="#${a.id}" ${a.id === cur.id ? 'aria-current="page"' : ''}><b>${esc(a.titel)}</b><span>${esc(a.stufe)} · ${a.loesungen.length} Lösung${a.loesungen.length === 1 ? '' : 'en'}</span></a>`).join('');
+  $('tabs').innerHTML = A.map((a, i) => `<a href="#${a.id}" ${a.id === cur.id ? 'aria-current="page"' : ''}><b>${esc(a.titel)}</b><span>Taste ${i + 1} · ${esc(a.stufe)} · ${a.loesungen.length} Lösung${a.loesungen.length === 1 ? '' : 'en'}</span></a>`).join('');
 }
 
 function renderTask(a) {
@@ -174,27 +193,176 @@ function renderCols(a) {
         ${l.versagt.length ? `<h4>Wo versagt</h4><ul class="fail">${l.versagt.map(v => `<li>${esc(v)}</li>`).join('')}</ul>` : '<p class="clean">Alle Tests bestanden</p>'}
         ${l.plus?.length ? `<h4>Pluspunkte</h4><ul class="plus">${l.plus.map(v => `<li>${esc(v)}</li>`).join('')}</ul>` : ''}
       </div>
+      <div class="res" hidden></div>
       <div class="acts"><button class="reload">Neu laden</button><a class="btn" href="${esc(l.datei)}" target="_blank" rel="noopener">Öffnen ↗</a></div>
-      <div class="stage"><iframe src="${esc(l.datei)}" title="Lösung ${esc(l.modell)}" sandbox="allow-scripts allow-forms" loading="lazy"></iframe></div>
+      <div class="stage"><iframe src="${esc(l.datei)}" title="Lösung ${esc(l.modell)}"></iframe></div>
     </section>`).join('');
   [...$('cols').children].forEach(col => {
     fit(col);
-    col.querySelector('.reload').onclick = () => { const f = col.querySelector('iframe'); f.src = f.src; };
+    col.querySelector('iframe').addEventListener('load', () => setTimeout(() => { if (!activeTest) unfocus(); }, 60));
+    col.querySelector('.reload').onclick = () => { col.querySelector('.res').hidden = true; reload(col.querySelector('iframe')); };
   });
 }
+
+// ---------- Test-Shortcuts ----------
+let cur = null, activeTest = null, runId = 0;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const unfocus = () => { if (document.activeElement?.tagName === 'IFRAME') document.activeElement.blur(); };
+const reload = fr => new Promise(r => {
+  fr.addEventListener('load', () => setTimeout(r, 80), { once: true });
+  try { fr.contentWindow.location.reload(); } catch { fr.src = fr.getAttribute('src'); }
+});
+
+function renderTests(a) {
+  $('tbtns').innerHTML = (a.tests || []).map(t => `<button data-k="${t.taste}" aria-pressed="false"><kbd>${t.taste}</kbd>${esc(t.name)}</button>`).join('')
+    + '<button class="reset" data-k="0"><kbd>0</kbd>Zurücksetzen</button>';
+  $('texp').textContent = 'Noch kein Test gewählt.';
+  activeTest = null;
+}
+
+function setView(w) {
+  vw = w;
+  $('seg').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', +x.dataset.w === w));
+  [...$('cols').children].forEach(fit);
+}
+
+const expectText = (a, t) => {
+  if (a.id === 'tabelle') return Object.entries(t.pruefen).map(([k, v]) => `${k} = ${v}`).join(' · ');
+  if (a.id === 'lisp') return t.erwartet.join(' · ') + (t.fehler ? ` · ${t.fehler} Fehlermeldungen` : '');
+  return t.erwartet;
+};
+
+// Treiber pro Aufgabe: führen den Test im iframe aus und liefern { ok, text, detail }
+const DRIVERS = {
+  async bohne(t, fr) {
+    const d = fr.contentDocument, W = fr.contentWindow;
+    const btns = [...d.querySelectorAll('button, [role=button]')];
+    const find = (re, txt) => btns.find(b => re.test(b.getAttribute('aria-label') || '') || txt.some(s => b.textContent.includes(s)));
+    const visible = el => el && W.getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0;
+    if (t.art === 'warenkorb') {
+      const add = btns.filter(b => /warenkorb/i.test(b.textContent));
+      add.forEach(b => b.click()); await wait(50);
+      const el = d.querySelector('#count, #cnt, #cart-count, [id*=count], [id*=cart], .cart');
+      const n = (el?.textContent.match(/\d+/g) || []).pop();
+      return { ok: n === '3', text: `${add.length} Buttons geklickt, Zähler zeigt ${n ?? '–'}` };
+    }
+    if (t.art === 'menu') {
+      const nav = d.querySelector('nav'), burger = find(/men[üu]/i, ['☰']);
+      if (!burger) return { ok: false, text: 'Kein Hamburger-Button gefunden' };
+      const before = visible(nav); burger.click(); await wait(80);
+      const after = visible(nav);
+      return { ok: !before && after, text: `Links vorher ${before ? 'sichtbar' : 'versteckt'}, nach Klick ${after ? 'sichtbar' : 'versteckt'}` };
+    }
+    if (t.art === 'grid') {
+      const cards = btns.filter(b => /warenkorb/i.test(b.textContent)).map(b => b.closest('article, .card, li, div'));
+      const tops = cards.map(c => Math.round(c.getBoundingClientRect().top));
+      const stacked = tops.length === 3 && tops[0] < tops[1] && tops[1] < tops[2];
+      return { ok: stacked, text: stacked ? 'Karten stehen untereinander' : `Karten-Positionen (oben): ${tops.join(', ')} px` };
+    }
+    if (t.art === 'dark') {
+      const toggle = find(/dark|theme|modus|farb/i, ['🌙', '☀', '◑', '◐']);
+      if (!toggle) return { ok: false, text: 'Kein Dark-Mode-Button gefunden' };
+      const bg = () => W.getComputedStyle(d.body).backgroundColor;
+      const b1 = bg(); toggle.click(); await wait(400);
+      const b2 = bg();
+      return { ok: b1 !== b2, text: b1 !== b2 ? `Hintergrund: ${b1} → ${b2}` : 'Hintergrund ändert sich nicht' };
+    }
+    if (t.art === 'jahr') {
+      const y = String(new Date().getFullYear()), f = d.querySelector('footer');
+      return { ok: !!f && f.textContent.includes(y), text: f ? `Footer: „${f.textContent.trim().replace(/\s+/g, ' ').slice(0, 80)}“` : 'Kein Footer gefunden' };
+    }
+  },
+
+  async tabelle(t, fr) {
+    const d = fr.contentDocument, W = fr.contentWindow;
+    const ins = [...d.querySelectorAll('input')];
+    if (ins.length < 40) return { ok: false, text: 'Raster nicht gefunden (Script läuft nicht?)' };
+    const cell = id => ins[(+id.slice(1) - 1) * 5 + 'ABCDE'.indexOf(id[0])];
+    for (const [id, v] of t.setzen) {
+      const i = cell(id);
+      i.focus(); i.value = v;
+      i.dispatchEvent(new W.Event('input', { bubbles: true }));
+      i.dispatchEvent(new W.Event('change', { bubbles: true }));
+      i.blur(); await wait(10);
+    }
+    await wait(50);
+    const rows = Object.entries(t.pruefen).map(([id, exp]) => {
+      const got = cell(id).value.trim();
+      return { id, exp, got, ok: got === exp };
+    });
+    return { ok: rows.every(r => r.ok), text: rows.map(r => `${r.id} = ${r.got || '(leer)'} ${r.ok ? '✓' : `✗ erwartet ${r.exp}`}`).join(' · ') };
+  },
+
+  async lisp(t, fr) {
+    const d = fr.contentDocument, W = fr.contentWindow;
+    const ta = d.querySelector('textarea, input[type=text]');
+    if (!ta) return { ok: false, text: 'Kein Eingabefeld gefunden' };
+    const outEl = d.querySelector('#log, #out, #output, [aria-live]') || d.body;
+    const start = outEl.children.length;
+    for (const line of t.eingaben) {
+      ta.focus(); ta.value = line;
+      ta.dispatchEvent(new W.Event('input', { bubbles: true }));
+      ta.dispatchEvent(new W.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+      await wait(20);
+    }
+    await wait(100);
+    const lines = [...outEl.children].slice(start).map(e => e.textContent.trim()).filter(Boolean);
+    const okVals = t.erwartet.every(v => lines.includes(v));
+    const errs = lines.filter(l => /fehler|error/i.test(l)).length;
+    const ok = okVals && (!t.fehler || errs >= t.fehler);
+    const text = !lines.length ? 'Keine Reaktion auf die Eingabe (Script läuft nicht?)' : ok ? 'Bestanden' : 'Ausgabe stimmt nicht';
+    return { ok, text, detail: lines.slice(-8).join('\n') };
+  },
+};
+
+async function runTest(key) {
+  if (!cur) return;
+  const cols = [...$('cols').children];
+  if (key === '0') {
+    activeTest = null; runId++;
+    $('tbtns').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', 'false'));
+    $('texp').textContent = 'Alle Lösungen neu geladen.';
+    Promise.all(cols.map(c => { c.querySelector('.res').hidden = true; return reload(c.querySelector('iframe')); })).then(unfocus);
+    return;
+  }
+  const t = (cur.tests || []).find(x => x.taste === key);
+  if (!t) return;
+  const id = ++runId; activeTest = t;
+  $('tbtns').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === key));
+  $('texp').innerHTML = `<b>${esc(t.name)}</b> · erwartet: ${esc(expectText(cur, t))}`;
+  if (cur.id === 'bohne' && (t.art === 'menu' || t.art === 'grid')) setView(375);
+  await Promise.all(cols.map(async col => {
+    const res = col.querySelector('.res'), fr = col.querySelector('iframe');
+    res.hidden = false; res.className = 'res run'; res.innerHTML = '<b>Läuft …</b>';
+    let r;
+    try { await reload(fr); if (id !== runId) return; r = await DRIVERS[cur.id](t, fr); }
+    catch (e) { r = { ok: false, text: 'Test abgebrochen: ' + e.message }; }
+    if (id !== runId) return;
+    res.className = 'res ' + (r.ok ? 'pass' : 'fail');
+    res.innerHTML = `<b>${r.ok ? '✓ Bestanden' : '✗ Nicht bestanden'}</b><div>${esc(r.text)}</div>${r.detail ? `<pre>${esc(r.detail)}</pre>` : ''}`;
+  }));
+  if (id === runId) $('tbtns').querySelector('[aria-pressed=true]')?.focus();
+}
+
+$('tbtns').onclick = e => { const b = e.target.closest('button'); if (b) runTest(b.dataset.k); };
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || /input|textarea|select/i.test(e.target.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (/^[1-9]$/.test(k) && A[+k - 1]) { location.hash = A[+k - 1].id; return; }
+  if (k === '0' || (cur?.tests || []).some(t => t.taste === k)) { e.preventDefault(); runTest(k); }
+});
 
 function show() {
   const a = A.find(x => x.id === location.hash.slice(1)) || A[0];
   if (!a) return;
-  renderTabs(a); renderTask(a); renderCols(a);
+  cur = a; runId++;
+  renderTabs(a); renderTask(a); renderCols(a); renderTests(a);
   document.title = `${a.titel} – KI-Coding-Test`;
 }
 
 $('seg').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
-  vw = +b.dataset.w;
-  $('seg').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
-  [...$('cols').children].forEach(fit);
+  setView(+b.dataset.w);
 };
 $('seg').querySelector('button').setAttribute('aria-pressed', 'true');
 window.addEventListener('hashchange', show);

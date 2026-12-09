@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Mini-Lisp REPL</title>
+<style>
+body{font-family:monospace;background:#111;color:#ddd;margin:0;padding:1em}
+#out{white-space:pre-wrap;height:62vh;overflow:auto;margin-bottom:.5em}
+.cmd{color:#7fd}.res{color:#fff}.err{color:#f77}
+#in{width:100%;height:4.5em;background:#222;color:#eee;border:1px solid #555;font:inherit;box-sizing:border-box}
+</style>
+</head>
+<body>
+<h3>Mini-Lisp</h3>
+<div id="out"></div>
+<textarea id="in" placeholder="Enter = ausführen, Shift+Enter = neue Zeile, ↑/↓ = Historie"></textarea>
+<script>
+"use strict";
+const G=Object.create(null);
+const tok=s=>s.match(/\s+|[()']|[^()\s]+/g)||[];
+function parseAll(ts){let i=0;
+ function r(){const t=ts[i++];
+  if(t==null)throw Error('Unerwartetes Ende der Eingabe');
+  if(t==='('){const a=[];while(ts[i]!==')')a.push(r());i++;return a}
+  if(t===')')throw Error('Unerwartetes )');
+  if(t==="'")return[{s:'quote'},r()];
+  if(t==='#t')return true; if(t==='#f')return false;
+  if(/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(t))return parseFloat(t);
+  return{s:t}}
+ const res=[];while(i<ts.length)res.push(r());return res}
+const tru=v=>v!==false;
+function ev(x,e,tail){
+ while(true){
+  if(typeof x==='number'||typeof x==='boolean')return x;
+  if(x&&x.s){if(x.s in e)return e[x.s];throw Error(x.s+' ist nicht definiert')}
+  if(!Array.isArray(x))return x;
+  if(!x.length)throw Error('Leere Liste kann nicht aufgerufen werden');
+  const h=x[0];
+  if(h&&h.s)switch(h.s){
+   case 'quote':return x[1];
+   case 'define':
+    if(Array.isArray(x[1])){e[x[1][0].s]={cl:true,ps:x[1].slice(1),b:x.slice(2),e}}
+    else{e[x[1].s]=ev(x[2],e,false)}
+    return;
+   case 'set!':e[x[1].s]=ev(x[2],e,false);return;
+   case 'if':x=tru(ev(x[1],e,false))?x[2]:x[3];if(x===undefined)return;continue;
+   case 'lambda':return{cl:true,ps:x[2],b:x[3],e};
+   case 'let':{const ne=Object.create(e),b=x.slice(2);let i=0;
+    for(const bd of x[1])ne[bd[0].s]=ev(bd[1],e,false);
+    if(!tail){while(i<b.length-1)ev(b[i++],ne,false);return ev(b[i],ne,false)}
+    while(i<b.length-1){ev(b[i],ne,false);i++}x=b[i];e=ne;continue}
+   case 'begin':{const b=x.slice(1);let i=0;
+    while(i<b.length-1)ev(b[i++],e,false);
+    if(tail){x=b[b.length-1];continue}return ev(b[b.length-1],e,false)}
+  }
+  const f=ev(x[0],e,false),a=x.slice(1).map(v=>ev(v,e,false));
+  if(f&&f.cl){const ne=Object.create(f.e),b=f.b;let i=0;
+   f.ps.forEach((p,j)=>ne[p.s]=a[j]);
+   if(!tail){while(i<b.length-1)ev(b[i++],ne,false);return ev(b[i],ne,false)}
+   while(i<b.length-1){ev(b[i],ne,false);i++}x=b[i];e=ne;continue}
+  if(typeof f==='function')return f(a);
+  throw Error('Nicht aufrufbar: '+fmt(x[0]))
+ }}
+const bi=(n,f)=>G[n]=f;
+bi('+',a=>a.reduce((p,c)=>p+c)); bi('-',a=>a.reduce((p,c)=>p-c));
+bi('*',a=>a.reduce((p,c)=>p*c)); bi('/',a=>a.reduce((p,c)=>p/c));
+bi('=',a=>a[0]===a[1]); bi('<',a=>a[0]<a[1]); bi('>',a=>a[0]>a[1]);
+bi('list',a=>a);
+bi('cons',a=>Array.isArray(a[1])?[a[0],...a[1]]:[a[0],a[1]]);
+bi('car',a=>{if(!Array.isArray(a)||!a.length)throw Error('car: keine Nicht-leere Liste');return a[0]});
+bi('cdr',a=>{if(!Array.isArray(a)||!a.length)throw Error('cdr: keine Nicht-leere Liste');return a.slice(1)});
+bi('null?',a=>(Array.isArray(a)&&!a.length)?true:false);
+function fmt(v){
+ if(typeof v==='boolean')return v?'#t':'#f';
+ if(typeof v==='number')return String(v);
+ if(v===undefined)return '';
+ if(Array.isArray(v))return'('+v.map(fmt).join(' ')+')';
+ if(v.s)return v.s;
+ return '#<Prozedur>'}
+const out=document.getElementById('out'),inp=document.getElementById('in');
+const hist=[];let hi=0;
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
+function add(c,t){out.innerHTML+='<div class="'+c+'">'+t+'</div>';out.scrollTop=out.scrollHeight}
+function run(){const src=inp.value.trim();if(!src)return;
+ hist.push(src);hi=hist.length;inp.value='';
+ add('cmd','&gt; '+esc(src));
+ try{let last;for(const ex of parseAll(tok(src)))last=ev(ex,G,false);
+  add('res',esc(fmt(last)))}
+ catch(err){add('err','Fehler: '+esc(err.message))}}
+inp.addEventListener('keydown',e=>{
+ if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();run()}
+ else if(e.key==='ArrowUp'&&hist.length){e.preventDefault();hi=Math.max(0,hi-1);inp.value=hist[hi]}
+ else if(e.key==='ArrowDown'&&hist.length){e.preventDefault();hi=Math.min(hist.length,hi+1);inp.value=hi<hist.length?hist[hi]:''}});
+add('res','Bereit. Beispiel: (define (loop n) (if (= n 0) #t (loop (- n 1)))) (loop 100000)');
+</script>
+</body>
+</html>
