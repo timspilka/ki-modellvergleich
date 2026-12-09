@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Datenfilter</title>
+<style>
+  * { box-sizing: border-box; } body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #f7f7f5; color: #1c1c1a; }
+  main { max-width: 900px; margin: 0 auto; padding: 1.5rem 1rem; } h1 { font-size: 1.3rem; margin: 0 0 .75rem; }
+  #query { width: 100%; font: 14px/1.4 ui-monospace, Menlo, monospace; padding: .7rem .8rem; border: 1px solid #ccc; border-radius: 8px; }
+  .meta { display: flex; justify-content: space-between; min-height: 1.6em; margin: .4rem 0 .8rem; font-size: 13px; }
+  #error { color: #b91c1c; font-weight: 600; } #count { color: #777; }
+  .wrap { overflow-x: auto; background: #fff; border: 1px solid #e3e3df; border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; } th { font-size: 12px; color: #666; background: #fafaf8; }
+  th, td { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid #eee; white-space: nowrap; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; } td.null { color: #aaa; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Datenfilter</h1>
+  <input id="query" autocomplete="off" spellcheck="false" aria-label="Abfrage" value='preis < 20 and not tags has "bio" order by preis desc'>
+  <div class="meta"><span id="error" role="alert"></span><span id="count"></span></div>
+  <div class="wrap"><table><thead><tr><th>name</th><th>kategorie</th><th>preis</th><th>lager</th><th>datum</th><th>tags</th></tr></thead>
+    <tbody id="result"></tbody></table></div>
+</main>
+<script>
+const DATA = [
+  { name: "Espresso Classico", kategorie: "Kaffee", preis: 14.9, lager: 12, datum: "2026-03-01", tags: ["bohnen", "stark"] },
+  { name: "Bio Hochland", kategorie: "Kaffee", preis: 18.5, lager: 0, datum: "2026-05-12", tags: ["bio", "bohnen"] },
+  { name: "Der \"Klassiker\"", kategorie: "Kaffee", preis: 9.9, lager: null, datum: "2025-11-20", tags: ["gemahlen"] },
+  { name: "Grüntee Sencha", kategorie: "Tee", preis: 7.5, lager: 30, datum: "2026-01-15", tags: ["bio", "vegan"] },
+  { name: "Earl Grey", kategorie: "Tee", preis: 6.2, lager: 4, datum: "2025-09-03", tags: ["vegan"] },
+  { name: "Chai Latte", kategorie: "Tee", preis: 9.9, lager: null, datum: "2026-02-28", tags: [] },
+  { name: "Milchaufschäumer", kategorie: "Zubehör", preis: 49, lager: 3, datum: "2026-04-02", tags: [] },
+  { name: "Handmühle", kategorie: "Zubehör", preis: 89, lager: 7, datum: "2025-12-24", tags: ["edelstahl"] },
+  { name: "Kakao bio", kategorie: "Kakao", preis: 11, lager: 15, datum: "2026-06-30", tags: ["bio", "vegan"] },
+  { name: "Cold Brew", kategorie: "Kaffee", preis: 22, lager: 2, datum: "2026-07-01", tags: ["vegan", "kalt"] },
+];
+const FIELDS = Object.keys(DATA[0]);
+class QueryError extends Error {} const syntax = () => { throw new QueryError('Syntaxfehler'); };
+
+// --- Tokenizer: Zahlen, Strings mit \" , Wörter, Operatoren; Leerzeichen optional ---
+function tokenize(src) {
+  const re = /\s*(?:(-?(?:\d+(?:\.\d+)?|\.\d+))|"((?:[^"\\]|\\.)*)"|([A-Za-zÄÖÜäöüß_][\wÄÖÜäöüß]*)|(<=|>=|!=|[=<>~(),]))/y;
+  const out = [];
+  while (re.lastIndex < src.length) {
+    if (!src.slice(re.lastIndex).trim()) break;
+    const m = re.exec(src);
+    if (!m) syntax();
+    out.push(m[1] !== undefined ? { t: 'num', v: Number(m[1]) } : m[2] !== undefined ? { t: 'str', v: m[2].replace(/\\(.)/g, '$1') }
+      : m[3] !== undefined ? { t: 'id', v: m[3], k: m[3].toLowerCase() } : { t: 'op', v: m[4] });
+  }
+  return out;
+}
+
+// --- Vergleich mit klaren Typregeln: null nur über = / !=, sonst gleiche Typen ---
+function compare(val, op, x) {
+  if (op === 'has') return Array.isArray(val) && val.includes(x);
+  if (op === '~') return typeof val === 'string' && typeof x === 'string' && val.toLowerCase().includes(x.toLowerCase());
+  if (x === null) return op === '=' ? val === null : op === '!=' ? val !== null : false;
+  if (val === null || typeof val !== typeof x || Array.isArray(val)) return false;
+  return { '=': val === x, '!=': val !== x, '<': val < x, '<=': val <= x, '>': val > x, '>=': val >= x }[op] ?? false;
+}
+
+// --- Parser: or < and < not < Vergleich; danach order by / limit ---
+function parse(src) {
+  const t = tokenize(src);
+  let p = 0;
+  const peek = () => t[p], isKw = (w, tok = peek()) => tok && tok.t === 'id' && tok.k === w;
+  const eat = w => { if (isKw(w)) { p++; return true; } return false; };
+  const field = () => {
+    const tok = t[p++];
+    if (!tok || tok.t !== 'id') syntax();
+    if (!FIELDS.includes(tok.v)) throw new QueryError('Unbekanntes Feld: ' + tok.v);
+    return tok.v;
+  };
+  const value = () => { const tok = t[p++]; return tok?.t === 'num' || tok?.t === 'str' ? tok.v : isKw('null', tok) ? null : syntax(); };
+  const primary = () => {
+    if (peek()?.v === '(') { p++; const e = orExpr(); if (t[p++]?.v !== ')') syntax(); return e; }
+    const f = field();
+    const tok = t[p++];
+    const op = isKw('has', tok) ? 'has' : tok?.t === 'op' && /^(=|!=|<|<=|>|>=|~)$/.test(tok.v) ? tok.v : syntax();
+    const x = value();
+    return row => compare(row[f], op, x);
+  };
+  const notExpr = () => (eat('not') ? (e => row => !e(row))(notExpr()) : primary());
+  const andExpr = () => { let l = notExpr(); while (eat('and')) { const a = l, b = notExpr(); l = row => a(row) && b(row); } return l; };
+  const orExpr = () => { let l = andExpr(); while (eat('or')) { const a = l, b = andExpr(); l = row => a(row) || b(row); } return l; };
+
+  const q = { where: () => true, order: [], limit: Infinity };
+  if (p < t.length && !isKw('order') && !isKw('limit')) q.where = orExpr();
+  if (eat('order')) {
+    if (!eat('by')) syntax();
+    do {
+      const f = field();
+      const desc = eat('desc') ? true : (eat('asc'), false);
+      q.order.push({ f, desc });
+    } while (peek()?.t === 'op' && peek().v === ',' && ++p);
+  }
+  if (eat('limit')) {
+    const tok = t[p++];
+    q.limit = tok?.t === 'num' && Number.isInteger(tok.v) && tok.v >= 0 ? tok.v : syntax();
+  }
+  if (p < t.length) syntax();
+  return q;
+}
+
+// null immer zuletzt, unabhängig von asc/desc; Array.sort ist stabil
+function sortRows(rows, order) {
+  return rows.sort((a, b) => {
+    for (const { f, desc } of order) {
+      const x = a[f], y = b[f];
+      if (x === y) continue;
+      if (x === null || y === null) return x === null ? 1 : -1;
+      const c = x < y ? -1 : x > y ? 1 : 0;
+      if (c) return desc ? -c : c;
+    }
+    return 0;
+  });
+}
+
+const $ = id => document.getElementById(id), input = $('query'), tbody = $('result'), errorEl = $('error'), countEl = $('count');
+const cell = v => {
+  const td = document.createElement('td');
+  td.textContent = v === null ? 'null' : Array.isArray(v) ? v.join(', ') : v;
+  td.className = v === null ? 'null' : typeof v === 'number' ? 'n' : '';
+  return td;
+};
+function update() {
+  tbody.replaceChildren(); errorEl.textContent = '';
+  try {
+    const q = parse(input.value);
+    const rows = sortRows(DATA.filter(q.where), q.order).slice(0, q.limit);
+    for (const r of rows) {
+      const tr = document.createElement('tr');
+      FIELDS.forEach(f => tr.appendChild(cell(r[f])));
+      tbody.appendChild(tr);
+    }
+    countEl.textContent = `${rows.length} von ${DATA.length}`;
+  } catch (e) {
+    errorEl.textContent = e instanceof QueryError ? e.message : 'Syntaxfehler';
+    countEl.textContent = '';
+  }
+}
+input.addEventListener('input', update);
+update();
+</script>
+</body>
+</html>
