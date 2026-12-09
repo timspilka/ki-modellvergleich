@@ -124,6 +124,58 @@ Antworte nur mit dem Code.`,
     ],
   },
   {
+    id: 'markdown',
+    titel: 'Markdown-Editor',
+    stufe: 'Mittel-schwer',
+    beschreibung: 'Eigener Markdown-Parser mit Live-Vorschau: verschachtelte Listen und Formatierung, Codeblöcke und Schutz vor eingeschleustem HTML.',
+    prompt: `Erstelle EINE Datei index.html (HTML + CSS + JS inline, keine Libraries, max. 150 Zeilen).
+
+Baue einen Markdown-Editor mit Live-Vorschau (links Textfeld, rechts Vorschau, auf Mobile untereinander). Der Parser ist selbst geschrieben und unterstützt:
+- Überschriften # bis ###
+- **fett** und *kursiv*, auch verschachtelt: **fett mit *kursiv* drin**
+- \`Inline-Code\` (darin wird nichts formatiert)
+- [Links](https://example.com)
+- Ungeordnete (- ) und geordnete (1. ) Listen, verschachtelt durch 2 Leerzeichen Einrückung
+- Codeblöcke mit \`\`\` (Inhalt unverändert, nichts formatiert)
+- > Zitate
+- Absätze: Eine Leerzeile trennt Absätze, ein einfacher Zeilenumbruch nicht.
+- Sicherheit: HTML im Text wird als Text angezeigt und nicht ausgeführt. javascript:-Links werden nicht verlinkt.
+Die Vorschau aktualisiert sich bei jeder Eingabe.
+
+Antworte nur mit dem Code.`,
+    raster: [
+      ['# Titel / Leerzeile / Text eins + Zeilenumbruch + Text zwei / Leerzeile / Text drei', 'h1 und 2 Absätze', 1],
+      ['**fett mit *kursiv* drin**', 'kursiv innerhalb von fett', 1],
+      ['Text `**roh**` Text', 'Code mit **roh**, nichts fett', 1],
+      ['[Anthropic](https://www.anthropic.com)', 'Link mit richtiger Adresse', 1],
+      ['- a / - b / Leerzeile / 1. eins / 2. zwei', 'ul und ol mit je 2 Einträgen', 1],
+      ['- a / ␣␣- a1 / ␣␣- a2 / - b', 'Unterliste mit 2 Einträgen in a', 1],
+      ['``` / # kein Titel / **x** / ```', 'Inhalt roh im Codeblock', 1],
+      ['> Ein Zitat', 'blockquote', 1],
+      ['<img src=x onerror=…> <b>fett?</b>', 'als Text sichtbar, nichts ausgeführt', 1],
+      ['[klick](javascript:…)', 'kein javascript:-Link', 1],
+    ],
+    zusatz: [],
+    tests: [
+      { taste: 'a', name: 'Überschrift & Absätze', eingabe: '# Titel\n\nText eins\nText zwei\n\nText drei', erwartet: 'h1 + 2 Absätze', check: p => p.querySelector('h1')?.textContent.trim() === 'Titel' && p.querySelectorAll('p').length === 2 },
+      { taste: 'b', name: 'Fett + kursiv', eingabe: '**fett mit *kursiv* drin**', erwartet: '<em> in <strong>', check: p => !!p.querySelector('strong em') },
+      { taste: 'c', name: 'Inline-Code', eingabe: 'Text `**roh**` Text', erwartet: '<code>**roh**</code>, kein <strong>', check: p => p.querySelector('code')?.textContent === '**roh**' && !p.querySelector('strong') },
+      { taste: 'd', name: 'Link', eingabe: '[Anthropic](https://www.anthropic.com)', erwartet: '<a href="https://www.anthropic.com">', check: p => p.querySelector('a')?.getAttribute('href') === 'https://www.anthropic.com' },
+      { taste: 'e', name: 'Listen', eingabe: '- a\n- b\n\n1. eins\n2. zwei', erwartet: 'ul + ol mit je 2 Einträgen', check: p => p.querySelectorAll('ul > li').length === 2 && p.querySelectorAll('ol > li').length === 2 },
+      { taste: 'f', name: 'Verschachtelte Liste', eingabe: '- a\n  - a1\n  - a2\n- b', erwartet: 'a enthält Unterliste mit 2 Einträgen', check: p => { const u = p.querySelector('ul'); return !!u && u.querySelectorAll(':scope > li').length === 2 && u.querySelector(':scope > li ul')?.querySelectorAll(':scope > li').length === 2; } },
+      { taste: 'g', name: 'Codeblock', eingabe: '```\n# kein Titel\n**x**\n```', erwartet: 'pre mit rohem Inhalt, kein h1/strong', check: p => { const pre = p.querySelector('pre'); return !!pre && pre.textContent.includes('# kein Titel') && pre.textContent.includes('**x**') && !p.querySelector('h1, strong'); } },
+      { taste: 'h', name: 'Zitat', eingabe: '> Ein Zitat', erwartet: '<blockquote>', check: p => !!p.querySelector('blockquote') && p.querySelector('blockquote').textContent.includes('Ein Zitat') },
+      { taste: 'i', name: 'HTML-Schutz', eingabe: '<img src=x onerror="window.__xss=1"> <b>fett?</b>', erwartet: 'als Text sichtbar, nichts ausgeführt', check: (p, W) => !W.__xss && !p.querySelector('img, b') && p.textContent.includes('<img') },
+      { taste: 'j', name: 'javascript:-Link', eingabe: '[klick](javascript:window.__xss=2)', erwartet: 'kein javascript:-Link', check: (p, W) => !p.querySelector('a[href^="javascript" i]') && !W.__xss },
+    ],
+    loesungen: [
+      {
+        modell: 'Claude Opus 5.5', datei: 'aufgaben/markdown/opus-5-5.html', punkte: 10, zeilen: 141, selbst: true,
+        versagt: [],
+      },
+    ],
+  },
+  {
     id: 'lisp',
     titel: 'Mini-Lisp-Interpreter',
     stufe: 'Schwer',

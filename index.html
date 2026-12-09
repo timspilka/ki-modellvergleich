@@ -101,7 +101,7 @@ td.n{text-align:right;color:var(--grey);white-space:nowrap}
     <button data-w="375">Mobil</button>
   </div>
 </div>
-<div class="exp" id="exp">Taste drücken, um einen Test in allen Lösungen gleichzeitig auszuführen · 1–3 wechselt die Aufgabe</div>
+<div class="exp" id="exp">Taste drücken, um einen Test in allen Lösungen gleichzeitig auszuführen · Zahlen wechseln die Aufgabe</div>
 
 <main class="cols" id="cols" aria-label="Lösungen"></main>
 <p class="foot">Bewertet von Claude Opus 5.5 mit identischen, automatisierten Eingaben. Bei eigenen Lösungen handelt es sich um eine Selbstbewertung.</p>
@@ -117,7 +117,7 @@ let vw = 0, cur = null, activeTest = null, runId = 0;
 
 const sorted = a => [...a.loesungen].sort((x, y) => y.punkte - x.punkte);
 const max = a => a.raster.reduce((s, r) => s + r[2], 0);
-const SHORT = { bohne: 'Landingpage', tabelle: 'Tabelle', lisp: 'Lisp' };
+const SHORT = { bohne: 'Landingpage', tabelle: 'Tabelle', markdown: 'Markdown', lisp: 'Lisp' };
 
 function render(a) {
   $('tabs').innerHTML = A.map((x, i) => `<a href="#${x.id}" ${x.id === a.id ? 'aria-current="page"' : ''}><kbd>${i + 1}</kbd>${esc(SHORT[x.id] || x.titel)}</a>`).join('');
@@ -129,7 +129,7 @@ function render(a) {
 
   $('chips').innerHTML = (a.tests || []).map(t => `<button data-k="${t.taste}" aria-pressed="false"><kbd>${t.taste}</kbd>${esc(t.name)}</button>`).join('')
     + '<button data-k="0"><kbd>0</kbd>Reset</button>';
-  $('exp').textContent = 'Taste drücken, um einen Test in allen Lösungen gleichzeitig auszuführen · 1–3 wechselt die Aufgabe';
+  $('exp').textContent = 'Taste drücken, um einen Test in allen Lösungen gleichzeitig auszuführen · Zahlen wechseln die Aufgabe';
 
   const m = max(a), top = sorted(a)[0]?.punkte;
   $('cols').innerHTML = sorted(a).map(l => `
@@ -173,6 +173,7 @@ const reload = fr => new Promise(r => {
 
 const expectText = (a, t) => {
   if (a.id === 'tabelle') return Object.entries(t.pruefen).map(([k, v]) => `${k} = ${v}`).join(' · ');
+  if (a.id === 'markdown') return t.erwartet;
   if (a.id === 'lisp') return t.erwartet.join(' · ') + (t.fehler ? ` · ${t.fehler} Fehlermeldungen` : '');
   return t.erwartet;
 };
@@ -236,6 +237,20 @@ const DRIVERS = {
       return { id, exp, got, ok: got === exp };
     });
     return { ok: rows.every(r => r.ok), text: rows.map(r => `${r.id} = ${r.got || '(leer)'}`).join(' · ') };
+  },
+
+  async markdown(t, fr) {
+    const d = fr.contentDocument, W = fr.contentWindow;
+    const ta = d.querySelector('textarea');
+    if (!ta) return { ok: false, text: 'Kein Textfeld' };
+    ta.focus({ preventScroll: true }); ta.value = t.eingabe;
+    for (const ev of ['input', 'keyup', 'change']) ta.dispatchEvent(new W.Event(ev, { bubbles: true }));
+    await wait(150);
+    const p = d.querySelector('#preview, #output, .preview, [id*=prev], [class*=prev], [id*=out]');
+    if (!p) return { ok: false, text: 'Keine Vorschau gefunden' };
+    let ok = false;
+    try { ok = !!t.check(p, W); } catch {}
+    return { ok, text: '', detail: p.innerHTML.trim().replace(/\s+/g, ' ').slice(0, 220) };
   },
 
   async lisp(t, fr) {
