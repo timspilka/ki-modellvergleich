@@ -117,7 +117,7 @@ let vw = 0, cur = null, activeTest = null, runId = 0;
 
 const sorted = a => [...a.loesungen].sort((x, y) => y.punkte - x.punkte);
 const max = a => a.raster.reduce((s, r) => s + r[2], 0);
-const SHORT = { bohne: 'Landingpage', tabelle: 'Tabelle', markdown: 'Markdown', lisp: 'Lisp' };
+const SHORT = { bohne: 'Landingpage', tabelle: 'Tabelle', markdown: 'Markdown', termine: 'Termine', lisp: 'Lisp' };
 
 function render(a) {
   $('tabs').innerHTML = A.map((x, i) => `<a href="#${x.id}" ${x.id === a.id ? 'aria-current="page"' : ''}><kbd>${i + 1}</kbd>${esc(SHORT[x.id] || x.titel)}</a>`).join('');
@@ -174,6 +174,7 @@ const reload = fr => new Promise(r => {
 const expectText = (a, t) => {
   if (a.id === 'tabelle') return Object.entries(t.pruefen).map(([k, v]) => `${k} = ${v}`).join(' · ');
   if (a.id === 'markdown') return t.erwartet;
+  if (a.id === 'termine') return t.faelle.map(f => `„${f[1]}“ → ${Array.isArray(f[2]) ? f[2].map(x => x.slice(5)).join(', ') : f[2]}`).join(' · ');
   if (a.id === 'lisp') return t.erwartet.join(' · ') + (t.fehler ? ` · ${t.fehler} Fehlermeldungen` : '');
   return t.erwartet;
 };
@@ -251,6 +252,33 @@ const DRIVERS = {
     let ok = false;
     try { ok = !!t.check(p, W); } catch {}
     return { ok, text: '', detail: p.innerHTML.trim().replace(/\s+/g, ' ').slice(0, 220) };
+  },
+
+  async termine(t, fr) {
+    const d = fr.contentDocument, W = fr.contentWindow;
+    const start = d.querySelector('#start') || d.querySelector('input[type=date]');
+    const rule = d.querySelector('#rule') || d.querySelector('input[type=text], input:not([type])');
+    if (!start || !rule) return { ok: false, text: 'Eingabefelder fehlen' };
+    const lines = [];
+    let ok = true;
+    for (const [s, r, exp] of t.faelle) {
+      for (const [el, v] of [[start, s], [rule, r]]) {
+        el.focus({ preventScroll: true }); el.value = v;
+        for (const ev of ['input', 'change', 'keyup']) el.dispatchEvent(new W.Event(ev, { bubbles: true }));
+      }
+      await wait(120);
+      const res = d.querySelector('#result');
+      if (!res) return { ok: false, text: 'Kein #result' };
+      const lis = [...res.querySelectorAll('li')];
+      const got = lis.length ? lis.map(li => (li.textContent.match(/\d{4}-\d{2}-\d{2}/) || [''])[0]).filter(Boolean) : [];
+      const pass = Array.isArray(exp)
+        ? got.join() === exp.join()
+        : res.textContent.includes(exp) && !got.length;
+      ok = ok && pass;
+      const short = new Set(got.map(x => x.slice(0, 4))).size === 1 ? got.map(x => x.slice(5)) : got;
+      lines.push(`${pass ? '✓' : '✗'} ${r}: ${got.length ? short.join(', ') : res.textContent.trim().slice(0, 40) || '(leer)'}`);
+    }
+    return { ok, text: '', detail: lines.join('\n') };
   },
 
   async lisp(t, fr) {

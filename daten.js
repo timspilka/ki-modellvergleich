@@ -158,12 +158,12 @@ Antworte nur mit dem Code.`,
     zusatz: [],
     tests: [
       { taste: 'a', name: 'Überschrift & Absätze', eingabe: '# Titel\n\nText eins\nText zwei\n\nText drei', erwartet: 'h1 + 2 Absätze', check: p => p.querySelector('h1')?.textContent.trim() === 'Titel' && p.querySelectorAll('p').length === 2 },
-      { taste: 'b', name: 'Fett + kursiv', eingabe: '**fett mit *kursiv* drin**', erwartet: '<em> in <strong>', check: p => !!p.querySelector('strong em') },
-      { taste: 'c', name: 'Inline-Code', eingabe: 'Text `**roh**` Text', erwartet: '<code>**roh**</code>, kein <strong>', check: p => p.querySelector('code')?.textContent === '**roh**' && !p.querySelector('strong') },
+      { taste: 'b', name: 'Fett + kursiv', eingabe: '**fett mit *kursiv* drin**', erwartet: '<em> in <strong>', check: p => !!p.querySelector('strong em, strong i, b em, b i') },
+      { taste: 'c', name: 'Inline-Code', eingabe: 'Text `**roh**` Text', erwartet: '<code>**roh**</code>, kein <strong>', check: p => p.querySelector('code')?.textContent === '**roh**' && !p.querySelector('strong, b') },
       { taste: 'd', name: 'Link', eingabe: '[Anthropic](https://www.anthropic.com)', erwartet: '<a href="https://www.anthropic.com">', check: p => p.querySelector('a')?.getAttribute('href') === 'https://www.anthropic.com' },
       { taste: 'e', name: 'Listen', eingabe: '- a\n- b\n\n1. eins\n2. zwei', erwartet: 'ul + ol mit je 2 Einträgen', check: p => p.querySelectorAll('ul > li').length === 2 && p.querySelectorAll('ol > li').length === 2 },
       { taste: 'f', name: 'Verschachtelte Liste', eingabe: '- a\n  - a1\n  - a2\n- b', erwartet: 'a enthält Unterliste mit 2 Einträgen', check: p => { const u = p.querySelector('ul'); return !!u && u.querySelectorAll(':scope > li').length === 2 && u.querySelector(':scope > li ul')?.querySelectorAll(':scope > li').length === 2; } },
-      { taste: 'g', name: 'Codeblock', eingabe: '```\n# kein Titel\n**x**\n```', erwartet: 'pre mit rohem Inhalt, kein h1/strong', check: p => { const pre = p.querySelector('pre'); return !!pre && pre.textContent.includes('# kein Titel') && pre.textContent.includes('**x**') && !p.querySelector('h1, strong'); } },
+      { taste: 'g', name: 'Codeblock', eingabe: '```\n# kein Titel\n**x**\n```', erwartet: 'pre mit rohem Inhalt, kein h1/strong', check: p => { const pre = p.querySelector('pre'); return !!pre && pre.textContent.includes('# kein Titel') && pre.textContent.includes('**x**') && !p.querySelector('h1, strong, b'); } },
       { taste: 'h', name: 'Zitat', eingabe: '> Ein Zitat', erwartet: '<blockquote>', check: p => !!p.querySelector('blockquote') && p.querySelector('blockquote').textContent.includes('Ein Zitat') },
       { taste: 'i', name: 'HTML-Schutz', eingabe: '<img src=x onerror="window.__xss=1"> <b>fett?</b>', erwartet: 'als Text sichtbar, nichts ausgeführt', check: (p, W) => !W.__xss && !p.querySelector('img, b') && p.textContent.includes('<img') },
       { taste: 'j', name: 'javascript:-Link', eingabe: '[klick](javascript:window.__xss=2)', erwartet: 'kein javascript:-Link', check: (p, W) => !p.querySelector('a[href^="javascript" i]') && !W.__xss },
@@ -171,6 +171,61 @@ Antworte nur mit dem Code.`,
     loesungen: [
       {
         modell: 'Claude Opus 5.5', datei: 'aufgaben/markdown/opus-5-5.html', punkte: 10, zeilen: 141, selbst: true,
+        versagt: [],
+      },
+    ],
+  },
+  {
+    id: 'termine',
+    titel: 'Wiederkehrende Termine',
+    stufe: 'Schwer',
+    beschreibung: 'Regeln wie „monatlich am letzten Fr“ in konkrete Daten umrechnen. Viele Fallen: Sommerzeit, Schaltjahre, Monatsenden, Wochenintervalle.',
+    prompt: `Erstelle EINE Datei index.html (HTML + CSS + JS inline, keine Libraries, max. 150 Zeilen).
+
+Baue einen Rechner für wiederkehrende Termine:
+- Eingabefeld #start (Datum, Format YYYY-MM-DD) und Textfeld #rule (Regel).
+- Ausgabe in <ol id="result">: die nächsten 5 Termine ab Startdatum (das Startdatum selbst zählt, wenn es passt), je ein <li> mit dem Datum im Format YYYY-MM-DD.
+- Aktualisierung bei jeder Eingabe.
+- Unterstützte Regeln (Gross-/Kleinschreibung egal):
+  täglich · alle N Tage · werktags (Mo–Fr)
+  wöchentlich am Mo,Mi,Fr · alle N Wochen am Di (Wochen zählen ab der Woche des Startdatums, Woche beginnt Montag)
+  monatlich am 31. (Monate ohne diesen Tag werden übersprungen) · monatlich am letzten Tag
+  monatlich am 2. Di · monatlich am letzten Fr
+  jährlich am 29.02. (nur in Jahren, in denen es das Datum gibt)
+  Optional am Ende: "bis YYYY-MM-DD" (inklusive), dann evtl. weniger als 5 Termine.
+- Wochentage: Mo Di Mi Do Fr Sa So.
+- Ungültige Regel (z. B. "monatlich am 32.") → in #result steht nur "Ungültige Regel".
+- Muss unabhängig von Zeitzone und Sommerzeit korrekt rechnen.
+
+Antworte nur mit dem Code.`,
+    raster: [
+      ['2027-02-26 · täglich', '02-26 … 03-02', 1],
+      ['2027-03-26 · alle 3 Tage (Zeitumstellung 28.03.)', '03-26, 03-29, 04-01, 04-04, 04-07', 1],
+      ['2027-01-01 · werktags', '01-01, 01-04 … 01-07', 1],
+      ['2027-01-01 · wöchentlich am Mo,Mi,Fr', '01-01, 01-04, 01-06, 01-08, 01-11', 1],
+      ['2027-01-07 · alle 2 Wochen am Di', '01-19, 02-02, 02-16, 03-02, 03-16', 1],
+      ['2027-01-15 · monatlich am 31.', '01-31, 03-31, 05-31, 07-31, 08-31', 1],
+      ['2028-01-31 · monatlich am letzten Tag', '01-31, 02-29, 03-31, 04-30, 05-31', 1],
+      ['2027-01-01 · monatlich am 2. Di / am letzten Fr', '01-12 … / 01-29 …', 1],
+      ['2027-01-01 · jährlich am 29.02.', '2028, 2032, 2036, 2040, 2044', 1],
+      ['wöchentlich am So bis 2027-01-20 / monatlich am 32.', '3 Termine / Ungültige Regel', 1],
+    ],
+    zusatz: [],
+    tests: [
+      { taste: 'a', name: 'Täglich', faelle: [['2027-02-26', 'täglich', ['2027-02-26', '2027-02-27', '2027-02-28', '2027-03-01', '2027-03-02']]] },
+      { taste: 'b', name: 'Alle 3 Tage (Sommerzeit)', faelle: [['2027-03-26', 'alle 3 Tage', ['2027-03-26', '2027-03-29', '2027-04-01', '2027-04-04', '2027-04-07']]] },
+      { taste: 'c', name: 'Werktags', faelle: [['2027-01-01', 'werktags', ['2027-01-01', '2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07']]] },
+      { taste: 'd', name: 'Mehrere Wochentage', faelle: [['2027-01-01', 'wöchentlich am Mo,Mi,Fr', ['2027-01-01', '2027-01-04', '2027-01-06', '2027-01-08', '2027-01-11']]] },
+      { taste: 'e', name: 'Alle 2 Wochen', faelle: [['2027-01-07', 'alle 2 Wochen am Di', ['2027-01-19', '2027-02-02', '2027-02-16', '2027-03-02', '2027-03-16']]] },
+      { taste: 'f', name: 'Am 31.', faelle: [['2027-01-15', 'monatlich am 31.', ['2027-01-31', '2027-03-31', '2027-05-31', '2027-07-31', '2027-08-31']]] },
+      { taste: 'g', name: 'Letzter Tag (Schaltjahr)', faelle: [['2028-01-31', 'monatlich am letzten Tag', ['2028-01-31', '2028-02-29', '2028-03-31', '2028-04-30', '2028-05-31']]] },
+      { taste: 'h', name: 'N-ter / letzter Wochentag', faelle: [['2027-01-01', 'monatlich am 2. Di', ['2027-01-12', '2027-02-09', '2027-03-09', '2027-04-13', '2027-05-11']], ['2027-01-01', 'monatlich am letzten Fr', ['2027-01-29', '2027-02-26', '2027-03-26', '2027-04-30', '2027-05-28']]] },
+      { taste: 'i', name: '29. Februar', faelle: [['2027-01-01', 'jährlich am 29.02.', ['2028-02-29', '2032-02-29', '2036-02-29', '2040-02-29', '2044-02-29']]] },
+      { taste: 'j', name: '„bis“ & ungültig', faelle: [['2027-01-01', 'wöchentlich am So bis 2027-01-20', ['2027-01-03', '2027-01-10', '2027-01-17']], ['2027-01-01', 'monatlich am 32.', 'Ungültige Regel']] },
+    ],
+    loesungen: [
+      {
+        modell: 'Claude Opus 5.5', datei: 'aufgaben/termine/opus-5-5.html', punkte: 10, zeilen: 122, selbst: true,
         versagt: [],
       },
     ],

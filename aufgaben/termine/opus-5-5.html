@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wiederkehrende Termine</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f4f1ec; color: #1d1b18; }
+  main { max-width: 560px; margin: 0 auto; padding: 2rem 1.25rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 1.25rem; }
+  label { display: block; font-size: .85rem; font-weight: 600; margin: 0 0 .3rem; color: #5b554c; }
+  input { width: 100%; font: inherit; padding: .65rem .8rem; border: 1px solid #cfc8bc; border-radius: 8px; background: #fff; margin-bottom: 1rem; }
+  input:focus { outline: 2px solid #c2410c; border-color: transparent; }
+  .examples { display: flex; flex-wrap: wrap; gap: .4rem; margin: -.4rem 0 1.5rem; }
+  .examples button { font: 13px/1 system-ui, sans-serif; padding: .45rem .6rem; border: 1px solid #cfc8bc; border-radius: 999px; background: #fff; cursor: pointer; }
+  .examples button:hover { border-color: #c2410c; color: #c2410c; }
+  #result { margin: 0; padding: 0; list-style: none; background: #fff; border-radius: 10px; border: 1px solid #e3ddd3; }
+  #result li { display: flex; justify-content: space-between; padding: .7rem 1rem; border-top: 1px solid #eee8de; font-variant-numeric: tabular-nums; }
+  #result li:first-child { border-top: 0; }
+  #result li span { color: #8a8378; }
+  #result.error { padding: .8rem 1rem; color: #b91c1c; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Wiederkehrende Termine</h1>
+  <label for="start">Startdatum</label>
+  <input id="start" type="date">
+  <label for="rule">Regel</label>
+  <input id="rule" type="text" value="monatlich am letzten Fr" autocomplete="off" spellcheck="false">
+  <div class="examples" id="examples"></div>
+  <ol id="result" aria-live="polite"></ol>
+</main>
+<script>
+const DAY = 86400000, MAX_DAYS = 366 * 100;
+const WD = { so: 0, mo: 1, di: 2, mi: 3, do: 4, fr: 5, sa: 6 };
+const WD_NAMES = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+
+// Alle Daten als UTC-Mitternacht: keine Probleme mit Sommer-/Winterzeit
+const parseDate = s => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+  if (!m) return null;
+  const d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3]));
+  return d.getUTCMonth() === m[2] - 1 && d.getUTCDate() === +m[3] ? d : null;
+};
+const fmt = d => d.toISOString().slice(0, 10);
+const daysIn = (y, m) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+const mondayOf = t => t - ((new Date(t).getUTCDay() + 6) % 7) * DAY;
+const parseDays = s => {
+  const list = s.split(',').map(x => WD[x.trim()]);
+  return list.every(x => x !== undefined) ? new Set(list) : null;
+};
+
+// Regel -> Prüffunktion (Datum passt?) oder null bei ungültiger Regel
+function compile(rule, start) {
+  const s = start.getTime();
+  let m;
+  if (rule === 'täglich') return () => true;
+  if ((m = /^alle (\d+) tage$/.exec(rule)) && +m[1] > 0) return d => ((d.getTime() - s) / DAY) % +m[1] === 0;
+  if (rule === 'werktags') return d => d.getUTCDay() >= 1 && d.getUTCDay() <= 5;
+  if ((m = /^(?:wöchentlich|alle (\d+) wochen) am ([a-z, ]+)$/.exec(rule))) {
+    const n = m[1] ? +m[1] : 1, days = parseDays(m[2]);
+    if (!days || n < 1) return null;
+    const w0 = mondayOf(s);
+    return d => days.has(d.getUTCDay()) && Math.round((mondayOf(d.getTime()) - w0) / (7 * DAY)) % n === 0;
+  }
+  if ((m = /^monatlich am (\d{1,2})\.$/.exec(rule)) && +m[1] >= 1 && +m[1] <= 31) return d => d.getUTCDate() === +m[1];
+  if (rule === 'monatlich am letzten tag') return d => d.getUTCDate() === daysIn(d.getUTCFullYear(), d.getUTCMonth());
+  if ((m = /^monatlich am ([1-5])\. (\w\w)$/.exec(rule)) && m[2] in WD)
+    return d => d.getUTCDay() === WD[m[2]] && Math.ceil(d.getUTCDate() / 7) === +m[1];
+  if ((m = /^monatlich am letzten (\w\w)$/.exec(rule)) && m[1] in WD)
+    return d => d.getUTCDay() === WD[m[1]] && d.getUTCDate() + 7 > daysIn(d.getUTCFullYear(), d.getUTCMonth());
+  if ((m = /^jährlich am (\d{2})\.(\d{2})\.$/.exec(rule))) {
+    const day = +m[1], mon = +m[2] - 1;
+    if (mon < 0 || mon > 11 || day < 1 || day > daysIn(2000, mon)) return null; // 2000 = Schaltjahr
+    return d => d.getUTCMonth() === mon && d.getUTCDate() === day;
+  }
+  return null;
+}
+
+function occurrences(startStr, ruleStr, count = 5) {
+  const start = parseDate(startStr);
+  const [, body, untilStr] = /^(.*?)(?:\s+bis\s+(\S+))?$/.exec(ruleStr.trim().toLowerCase().replace(/\s+/g, ' '));
+  const until = untilStr ? parseDate(untilStr) : null;
+  if (!start || (untilStr && !until)) return null;
+  const match = compile(body, start);
+  if (!match) return null;
+  const out = [];
+  for (let t = start.getTime(), i = 0; out.length < count && i < MAX_DAYS; t += DAY, i++) {
+    if (until && t > until.getTime()) break;
+    const d = new Date(t);
+    if (match(d)) out.push(d);
+  }
+  return out;
+}
+
+const startEl = document.getElementById('start'), ruleEl = document.getElementById('rule'), result = document.getElementById('result');
+function update() {
+  const list = occurrences(startEl.value, ruleEl.value);
+  result.className = list ? '' : 'error';
+  if (!list) { result.textContent = 'Ungültige Regel'; return; }
+  result.innerHTML = list.length
+    ? list.map(d => `<li>${fmt(d)} <span>${WD_NAMES[d.getUTCDay()]}</span></li>`).join('')
+    : '<li>Keine Termine im Zeitraum</li>';
+}
+startEl.addEventListener('input', update);
+ruleEl.addEventListener('input', update);
+
+const examples = ['täglich', 'alle 3 Tage', 'werktags', 'wöchentlich am Mo,Mi,Fr', 'alle 2 Wochen am Di',
+  'monatlich am 31.', 'monatlich am letzten Tag', 'monatlich am 2. Di', 'jährlich am 29.02.', 'wöchentlich am So bis 2027-03-01'];
+document.getElementById('examples').innerHTML = examples.map(e => `<button type="button">${e}</button>`).join('');
+document.getElementById('examples').addEventListener('click', e => {
+  if (e.target.tagName === 'BUTTON') { ruleEl.value = e.target.textContent; update(); }
+});
+
+const now = new Date();
+startEl.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+update();
+</script>
+</body>
+</html>
