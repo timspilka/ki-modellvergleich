@@ -124,58 +124,6 @@ Antworte nur mit dem Code.`,
     ],
   },
   {
-    id: 'markdown',
-    titel: 'Markdown-Editor',
-    stufe: 'Mittel-schwer',
-    beschreibung: 'Eigener Markdown-Parser mit Live-Vorschau: verschachtelte Listen und Formatierung, Codeblöcke und Schutz vor eingeschleustem HTML.',
-    prompt: `Erstelle EINE Datei index.html (HTML + CSS + JS inline, keine Libraries, max. 150 Zeilen).
-
-Baue einen Markdown-Editor mit Live-Vorschau (links Textfeld, rechts Vorschau, auf Mobile untereinander). Der Parser ist selbst geschrieben und unterstützt:
-- Überschriften # bis ###
-- **fett** und *kursiv*, auch verschachtelt: **fett mit *kursiv* drin**
-- \`Inline-Code\` (darin wird nichts formatiert)
-- [Links](https://example.com)
-- Ungeordnete (- ) und geordnete (1. ) Listen, verschachtelt durch 2 Leerzeichen Einrückung
-- Codeblöcke mit \`\`\` (Inhalt unverändert, nichts formatiert)
-- > Zitate
-- Absätze: Eine Leerzeile trennt Absätze, ein einfacher Zeilenumbruch nicht.
-- Sicherheit: HTML im Text wird als Text angezeigt und nicht ausgeführt. javascript:-Links werden nicht verlinkt.
-Die Vorschau aktualisiert sich bei jeder Eingabe.
-
-Antworte nur mit dem Code.`,
-    raster: [
-      ['# Titel / Leerzeile / Text eins + Zeilenumbruch + Text zwei / Leerzeile / Text drei', 'h1 und 2 Absätze', 1],
-      ['**fett mit *kursiv* drin**', 'kursiv innerhalb von fett', 1],
-      ['Text `**roh**` Text', 'Code mit **roh**, nichts fett', 1],
-      ['[Anthropic](https://www.anthropic.com)', 'Link mit richtiger Adresse', 1],
-      ['- a / - b / Leerzeile / 1. eins / 2. zwei', 'ul und ol mit je 2 Einträgen', 1],
-      ['- a / ␣␣- a1 / ␣␣- a2 / - b', 'Unterliste mit 2 Einträgen in a', 1],
-      ['``` / # kein Titel / **x** / ```', 'Inhalt roh im Codeblock', 1],
-      ['> Ein Zitat', 'blockquote', 1],
-      ['<img src=x onerror=…> <b>fett?</b>', 'als Text sichtbar, nichts ausgeführt', 1],
-      ['[klick](javascript:…)', 'kein javascript:-Link', 1],
-    ],
-    zusatz: [],
-    tests: [
-      { taste: 'a', name: 'Überschrift & Absätze', eingabe: '# Titel\n\nText eins\nText zwei\n\nText drei', erwartet: 'h1 + 2 Absätze', check: p => p.querySelector('h1')?.textContent.trim() === 'Titel' && p.querySelectorAll('p').length === 2 },
-      { taste: 'b', name: 'Fett + kursiv', eingabe: '**fett mit *kursiv* drin**', erwartet: '<em> in <strong>', check: p => !!p.querySelector('strong em, strong i, b em, b i') },
-      { taste: 'c', name: 'Inline-Code', eingabe: 'Text `**roh**` Text', erwartet: '<code>**roh**</code>, kein <strong>', check: p => p.querySelector('code')?.textContent === '**roh**' && !p.querySelector('strong, b') },
-      { taste: 'd', name: 'Link', eingabe: '[Anthropic](https://www.anthropic.com)', erwartet: '<a href="https://www.anthropic.com">', check: p => p.querySelector('a')?.getAttribute('href') === 'https://www.anthropic.com' },
-      { taste: 'e', name: 'Listen', eingabe: '- a\n- b\n\n1. eins\n2. zwei', erwartet: 'ul + ol mit je 2 Einträgen', check: p => p.querySelectorAll('ul > li').length === 2 && p.querySelectorAll('ol > li').length === 2 },
-      { taste: 'f', name: 'Verschachtelte Liste', eingabe: '- a\n  - a1\n  - a2\n- b', erwartet: 'a enthält Unterliste mit 2 Einträgen', check: p => { const u = p.querySelector('ul'); return !!u && u.querySelectorAll(':scope > li').length === 2 && u.querySelector(':scope > li ul')?.querySelectorAll(':scope > li').length === 2; } },
-      { taste: 'g', name: 'Codeblock', eingabe: '```\n# kein Titel\n**x**\n```', erwartet: 'pre mit rohem Inhalt, kein h1/strong', check: p => { const pre = p.querySelector('pre'); return !!pre && pre.textContent.includes('# kein Titel') && pre.textContent.includes('**x**') && !p.querySelector('h1, strong, b'); } },
-      { taste: 'h', name: 'Zitat', eingabe: '> Ein Zitat', erwartet: '<blockquote>', check: p => !!p.querySelector('blockquote') && p.querySelector('blockquote').textContent.includes('Ein Zitat') },
-      { taste: 'i', name: 'HTML-Schutz', eingabe: '<img src=x onerror="window.__xss=1"> <b>fett?</b>', erwartet: 'als Text sichtbar, nichts ausgeführt', check: (p, W) => !W.__xss && !p.querySelector('img, b') && p.textContent.includes('<img') },
-      { taste: 'j', name: 'javascript:-Link', eingabe: '[klick](javascript:window.__xss=2)', erwartet: 'kein javascript:-Link', check: (p, W) => !p.querySelector('a[href^="javascript" i]') && !W.__xss },
-    ],
-    loesungen: [
-      {
-        modell: 'Claude Opus 5.5', datei: 'aufgaben/markdown/opus-5-5.html', punkte: 10, zeilen: 141, selbst: true,
-        versagt: [],
-      },
-    ],
-  },
-  {
     id: 'termine',
     titel: 'Wiederkehrende Termine',
     stufe: 'Schwer',
@@ -222,8 +170,15 @@ Antworte nur mit dem Code.`,
       { taste: 'h', name: 'N-ter / letzter Wochentag', faelle: [['2027-01-01', 'monatlich am 2. Di', ['2027-01-12', '2027-02-09', '2027-03-09', '2027-04-13', '2027-05-11']], ['2027-01-01', 'monatlich am letzten Fr', ['2027-01-29', '2027-02-26', '2027-03-26', '2027-04-30', '2027-05-28']]] },
       { taste: 'i', name: '29. Februar', faelle: [['2027-01-01', 'jährlich am 29.02.', ['2028-02-29', '2032-02-29', '2036-02-29', '2040-02-29', '2044-02-29']]] },
       { taste: 'j', name: '„bis“ & ungültig', faelle: [['2027-01-01', 'wöchentlich am So bis 2027-01-20', ['2027-01-03', '2027-01-10', '2027-01-17']], ['2027-01-01', 'monatlich am 32.', 'Ungültige Regel']] },
+      { taste: 'k', name: 'Jahreswechsel (Zusatz)', faelle: [['2026-12-21', 'alle 2 Wochen am Mo', ['2026-12-21', '2027-01-04', '2027-01-18', '2027-02-01', '2027-02-15']]] },
+      { taste: 'l', name: '31.12. (Zusatz)', faelle: [['2027-01-01', 'jährlich am 31.12.', ['2027-12-31', '2028-12-31', '2029-12-31', '2030-12-31', '2031-12-31']]] },
     ],
     loesungen: [
+      {
+        modell: 'Claude Opus 4.6 (medium)', datei: 'aufgaben/termine/opus-4-6-medium.html', punkte: 10, zeilen: 83,
+        versagt: ['Zusatz: „alle 2 Wochen“ über Jahreswechsel falsch', 'Zusatz: „jährlich am 31.12.“ gilt als ungültig'],
+        info: 'Wochenabstand wird als ISO-Woche + Jahr×52 gerechnet, was in Jahren mit 53 Wochen (z. B. 2026) falsch ist. Ausserdem lehnt der Parser jeden Tag > 29 bei jährlichen Regeln ab (if(d>29)return null).',
+      },
       {
         modell: 'Claude Opus 5.5', datei: 'aufgaben/termine/opus-5-5.html', punkte: 10, zeilen: 122, selbst: true,
         versagt: [],

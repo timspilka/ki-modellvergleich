@@ -1,0 +1,83 @@
+<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Terminrechner</title>
+<style>
+:root{--bg:#1a1a2e;--fg:#e0e0e0;--panel:#16213e;--accent:#e94560;--border:#0f3460}
+*{margin:0;padding:0;box-sizing:border-box}body{font:15px/1.6 system-ui,sans-serif;background:var(--bg);color:var(--fg);padding:32px 16px;display:flex;justify-content:center}
+.box{width:100%;max-width:520px}h1{font-size:1.3rem;margin-bottom:16px;color:var(--accent)}
+label{display:block;font-size:.85rem;color:#aaa;margin:12px 0 4px}
+input,textarea{width:100%;padding:10px;background:var(--panel);color:var(--fg);border:1px solid var(--border);border-radius:6px;font:inherit;outline:none}
+input:focus,textarea:focus{border-color:var(--accent)}textarea{resize:none;height:40px}
+ol{margin-top:16px;padding-left:1.4em}li{padding:4px 0}
+.err{color:var(--accent);list-style:none;margin-left:-1.4em}
+</style></head><body><div class="box">
+<h1>Wiederkehrende Termine</h1>
+<label for="start">Startdatum</label><input type="text" id="start" placeholder="YYYY-MM-DD" value="2026-12-09">
+<label for="rule">Regel</label><textarea id="rule" placeholder="z.B. werktags">wöchentlich am Mo,Mi,Fr</textarea>
+<ol id="result"></ol>
+</div><script>
+const WD={mo:1,di:2,mi:3,do:4,fr:5,sa:6,so:0},WDNAMES=['So','Mo','Di','Mi','Do','Fr','Sa'];
+function pd(s){const m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!m)return null;
+const y=+m[1],mo=+m[2],d=+m[3];if(mo<1||mo>12||d<1||d>31)return null;
+const dim=new Date(Date.UTC(y,mo,0)).getUTCDate();if(d>dim)return null;return[y,mo,d]}
+function fmt(y,m,d){return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`}
+function dow(y,m,d){return new Date(Date.UTC(y,m-1,d)).getUTCDay()}
+function dim(y,m){return new Date(Date.UTC(y,m,0)).getUTCDate()}
+function addD(y,m,d,n){const dt=new Date(Date.UTC(y,m-1,d+n));return[dt.getUTCFullYear(),dt.getUTCMonth()+1,dt.getUTCDate()]}
+function isoWeek(y,m,d){const dt=new Date(Date.UTC(y,m-1,d));const dw=dt.getUTCDay()||7;dt.setUTCDate(dt.getUTCDate()+4-dw);
+return[dt.getUTCFullYear(),Math.ceil((((dt-new Date(Date.UTC(dt.getUTCFullYear(),0,1)))/864e5)+1)/7)]}
+function monWeek(y,m,d){return Math.floor((d-1)/7)}
+function parseRule(rule){const r=rule.trim().toLowerCase(),wdPat=/\b(mo|di|mi|do|fr|sa|so)\b/g;
+let until=null;const untilM=r.match(/\bbis\s+(\d{4}-\d{2}-\d{2})\s*$/);
+if(untilM){const p=pd(untilM[1]);if(!p)return null;until=p}
+const core=untilM?r.slice(0,untilM.index).trim():r;
+if(/^täglich$/.test(core))return{type:'daily',n:1,until};
+let m=core.match(/^alle\s+(\d+)\s+tage$/);if(m)return{type:'daily',n:+m[1],until};
+if(/^werktags$/.test(core))return{type:'weekdays',until};
+m=core.match(/^wöchentlich\s+am\s+(.+)$/);if(m){const days=[];let mm;const sub=m[1];
+for(const w of sub.split(/[,\s]+/)){if(WD[w]!==undefined)days.push(WD[w]);else if(w)return null}
+if(!days.length)return null;return{type:'weekly',n:1,days,until}}
+m=core.match(/^alle\s+(\d+)\s+wochen\s+am\s+(.+)$/);if(m){const days=[];
+for(const w of m[2].split(/[,\s]+/)){if(WD[w]!==undefined)days.push(WD[w]);else if(w)return null}
+if(!days.length)return null;return{type:'weekly',n:+m[1],days,until}}
+m=core.match(/^monatlich\s+am\s+letzten\s+tag$/);if(m)return{type:'monthlyLast',until};
+m=core.match(/^monatlich\s+am\s+letzten\s+(mo|di|mi|do|fr|sa|so)$/);
+if(m)return{type:'monthlyLastWd',wd:WD[m[1]],until};
+m=core.match(/^monatlich\s+am\s+(\d+)\.\s+(mo|di|mi|do|fr|sa|so)$/);
+if(m){const nth=+m[1];if(nth<1||nth>5)return null;return{type:'monthlyNthWd',nth:nth-1,wd:WD[m[2]],until}}
+m=core.match(/^monatlich\s+am\s+(\d+)\.$/);if(m){const d=+m[1];if(d<1||d>31)return null;return{type:'monthlyDay',day:d,until}}
+m=core.match(/^jährlich\s+am\s+(\d+)\.(\d+)\.$/);if(m){const d=+m[1],mo=+m[2];if(mo<1||mo>12||d<1||d>31)return null;
+if(mo!==2&&d>dim(2000,mo))return null;if(d>29)return null;return{type:'yearly',day:d,month:mo,until}}
+return null}
+function generate(start,rule){const p=pd(start);if(!p)return[];const R=parseRule(rule);if(!R)return null;
+const res=[],limit=10000;let[sy,sm,sd]=p,startW=isoWeek(sy,sm,sd);
+function pastEnd(y,m,d){return R.until&&(y>R.until[0]||(y===R.until[0]&&(m>R.until[1]||(m===R.until[1]&&d>R.until[2]))))}
+if(R.type==='daily'){let[y,m,d]=p;for(let i=0;i<limit&&res.length<5;i++){if(pastEnd(y,m,d))break;
+res.push(fmt(y,m,d));[y,m,d]=addD(y,m,d,R.n)}}
+else if(R.type==='weekdays'){let[y,m,d]=p;for(let i=0;i<limit&&res.length<5;i++){if(pastEnd(y,m,d))break;
+const w=dow(y,m,d);if(w>=1&&w<=5)res.push(fmt(y,m,d));[y,m,d]=addD(y,m,d,1)}}
+else if(R.type==='weekly'){let[y,m,d]=p;const sortedDays=[...R.days].sort((a,b)=>a-b);
+for(let i=0;i<limit&&res.length<5;i++){if(pastEnd(y,m,d))break;const w=dow(y,m,d);
+const[wy,wn]=isoWeek(y,m,d);const weekDiff=((wy-startW[0])*52+(wn-startW[1]));
+if(weekDiff%R.n===0&&sortedDays.includes(w))res.push(fmt(y,m,d));[y,m,d]=addD(y,m,d,1)}}
+else if(R.type==='monthlyDay'){let y=sy,m=sm;for(let i=0;i<limit&&res.length<5;i++){if(pastEnd(y,m,1)&&R.day>=1)break;
+const mx=dim(y,m);if(R.day<=mx){if(!(y===sy&&m===sm&&R.day<sd)&&!pastEnd(y,m,R.day))res.push(fmt(y,m,R.day))}
+m++;if(m>12){m=1;y++}}}
+else if(R.type==='monthlyLast'){let y=sy,m=sm;for(let i=0;i<limit&&res.length<5;i++){const ld=dim(y,m);
+if(!(y===sy&&m===sm&&ld<sd)&&!pastEnd(y,m,ld))res.push(fmt(y,m,ld));m++;if(m>12){m=1;y++}}}
+else if(R.type==='monthlyNthWd'){let y=sy,m=sm;for(let i=0;i<limit&&res.length<5;i++){
+const first=dow(y,m,1);let d=1+((R.wd-first+7)%7)+R.nth*7;
+if(d>=1&&d<=dim(y,m)&&!(y===sy&&m===sm&&d<sd)&&!pastEnd(y,m,d))res.push(fmt(y,m,d));
+m++;if(m>12){m=1;y++}}}
+else if(R.type==='monthlyLastWd'){let y=sy,m=sm;for(let i=0;i<limit&&res.length<5;i++){
+const ld=dim(y,m),lw=dow(y,m,ld);let d=ld-((lw-R.wd+7)%7);
+if(!(y===sy&&m===sm&&d<sd)&&!pastEnd(y,m,d))res.push(fmt(y,m,d));m++;if(m>12){m=1;y++}}}
+else if(R.type==='yearly'){let y=sy;for(let i=0;i<limit&&res.length<5;i++){const mx=dim(y,R.month);
+if(R.day<=mx&&!(y===sy&&(R.month<sm||(R.month===sm&&R.day<sd)))&&!pastEnd(y,R.month,R.day))
+res.push(fmt(y,R.month,R.day));y++}}
+return res}
+function update(){const res=generate(document.getElementById('start').value,document.getElementById('rule').value);
+const ol=document.getElementById('result');ol.innerHTML='';
+if(res===null){ol.innerHTML='<li class="err">Ungültige Regel</li>';return}
+res.forEach(d=>{const li=document.createElement('li');li.textContent=d;ol.appendChild(li)})}
+document.getElementById('start').addEventListener('input',update);
+document.getElementById('rule').addEventListener('input',update);update();
+</script></body></html>
