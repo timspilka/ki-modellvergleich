@@ -216,6 +216,10 @@ Antworte nur mit dem Code.`,
     ],
     loesungen: [
       {
+        modell: 'Qwen 4', datei: 'aufgaben/filter/qwen-4.html', punkte: 10, zeilen: 145,
+        versagt: [],
+      },
+      {
         modell: 'Claude Opus 4.6 (medium)', datei: 'aufgaben/filter/opus-4-6-medium.html', punkte: 8, zeilen: 46,
         versagt: ['Komma bei order by → Syntaxfehler', 'preis ~ "9" findet Treffer (Zahl als Text)'],
         info: 'Der Tokenizer kennt kein Komma, deshalb funktioniert keine Sortierung nach mehreren Feldern. ~ wandelt Zahlen mit String() um, statt den Vergleich bei falschem Typ abzulehnen.',

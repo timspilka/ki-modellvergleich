@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Datenfilter</title>
+<style>
+  body{font:14px/1.5 system-ui,sans-serif;margin:24px;color:#222;max-width:920px}
+  h1{font-size:20px;margin:0 0 8px}
+  #query{width:100%;padding:8px 10px;font:14px ui-monospace,Consolas,monospace;box-sizing:border-box;border:1px solid #bbb;border-radius:6px}
+  .hint{color:#666;font-size:12px;margin:6px 0 0}
+  #error{color:#b30021;font-weight:600;margin:10px 0;min-height:1.4em}
+  table{border-collapse:collapse;width:100%}
+  th,td{border:1px solid #ddd;padding:6px 10px;text-align:left}
+  th{background:#f3f3f3}
+  tbody tr:nth-child(even){background:#fafafa}
+</style>
+</head>
+<body>
+<h1>Datenfilter</h1>
+<input id="query" placeholder='z.B. kategorie = "Kaffee" and not lager = null and preis &lt; 15 order by preis desc, name limit 3'>
+<p class="hint">Bedingungen (and / or / not / Klammern) &rarr; order by feld [asc|desc][, ...] &rarr; limit N. Operatoren: = != &lt; &lt;= &gt; &gt;= ~ (enth&auml;lt), Feld has "wert".</p>
+<div id="error"></div>
+<table>
+  <thead><tr><th>Name</th><th>Kategorie</th><th>Preis</th><th>Lager</th><th>Datum</th><th>Tags</th></tr></thead>
+  <tbody id="result"></tbody>
+</table>
+<script>
+const DATA = [
+  { name: "Espresso Classico", kategorie: "Kaffee", preis: 14.9, lager: 12, datum: "2026-03-01", tags: ["bohnen", "stark"] },
+  { name: "Bio Hochland", kategorie: "Kaffee", preis: 18.5, lager: 0, datum: "2026-05-12", tags: ["bio", "bohnen"] },
+  { name: "Der \"Klassiker\"", kategorie: "Kaffee", preis: 9.9, lager: null, datum: "2025-11-20", tags: ["gemahlen"] },
+  { name: "Grüntee Sencha", kategorie: "Tee", preis: 7.5, lager: 30, datum: "2026-01-15", tags: ["bio", "vegan"] },
+  { name: "Earl Grey", kategorie: "Tee", preis: 6.2, lager: 4, datum: "2025-09-03", tags: ["vegan"] },
+  { name: "Chai Latte", kategorie: "Tee", preis: 9.9, lager: null, datum: "2026-02-28", tags: [] },
+  { name: "Milchaufschäumer", kategorie: "Zubehör", preis: 49, lager: 3, datum: "2026-04-02", tags: [] },
+  { name: "Handmühle", kategorie: "Zubehör", preis: 89, lager: 7, datum: "2025-12-24", tags: ["edelstahl"] },
+  { name: "Kakao bio", kategorie: "Kakao", preis: 11, lager: 15, datum: "2026-06-30", tags: ["bio", "vegan"] },
+  { name: "Cold Brew", kategorie: "Kaffee", preis: 22, lager: 2, datum: "2026-07-01", tags: ["vegan", "kalt"] },
+];
+const FIELDS = Object.keys(DATA[0]).map(k => k.toLowerCase()), SYN = { msg: "Syntaxfehler" };
+function lex(s) {
+  const t = []; let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (/\s/.test(c)) { i++; continue; }
+    if (c === '"') {
+      let o = "", ok = false, j = i + 1;
+      while (j < s.length) {
+        if (s[j] === "\\" && s[j + 1] === '"') { o += '"'; j += 2; continue; }
+        if (s[j] === '"') { ok = true; j++; break; }
+        o += s[j++];
+      }
+      if (!ok) throw SYN;
+      t.push({ k: "str", v: o }); i = j; continue;
+    }
+    const m = /^-?(?:\d+(?:\.\d+)?|\.\d+)/.exec(s.slice(i));
+    if (m) { t.push({ k: "num", v: parseFloat(m[0]) }); i += m[0].length; continue; }
+    const o = /^(?:!=|<=|>=|=|<|>|~)/.exec(s.slice(i));
+    if (o) { t.push({ k: "op", v: o[0] }); i += o[0].length; continue; }
+    if (c === "(" || c === ")") { t.push({ k: c }); i++; continue; }
+    if (c === ",") { t.push({ k: "," }); i++; continue; }
+    const w = /^[A-Za-z_][A-Za-z0-9_]*/.exec(s.slice(i));
+    if (w) { t.push({ k: "id", v: w[0] }); i += w[0].length; continue; }
+    throw SYN;
+  }
+  return t;
+}
+function parse(q) {
+  const tk = lex(q); let p = 0;
+  const at = n => tk[p + n] || null;
+  const kw = (n, w) => { const t = at(n); return !!t && t.k === "id" && t.v.toLowerCase() === w; };
+  const fld = () => { const t = tk[p++]; if (!t || t.k !== "id") throw SYN;
+    const f = t.v.toLowerCase(); if (FIELDS.indexOf(f) < 0) throw { msg: "Unbekanntes Feld: " + t.v }; return f; };
+  const val = () => { const t = tk[p]; if (!t) throw SYN;
+    if (t.k === "num" || t.k === "str") { p++; return t.v; } if (kw(0, "null")) { p++; return null; } throw SYN; };
+  const atom = () => {
+    if (kw(0, "not")) { p++; return { n: atom() }; }
+    if (at(0) && at(0).k === "(") { p++; const e = orE(); if (!at(0) || at(0).k !== ")") throw SYN; p++; return e; }
+    const f = fld(), o = tk[p];
+    if (!o) throw SYN;
+    if (o.k === "op") { p++; return { c: [f, o.v, val()] }; }
+    if (o.k === "id" && o.v.toLowerCase() === "has") { p++; const v = tk[p]; if (!v || v.k !== "str") throw SYN; p++; return { h: [f, v.v] }; }
+    throw SYN;
+  };
+  const andE = () => { let l = atom(); while (kw(0, "and")) { p++; l = { a: [l, atom()] }; } return l; };
+  const orE = () => { let l = andE(); while (kw(0, "or")) { p++; l = { o: [l, andE()] }; } return l; };
+  const cond = tk.length && !(kw(0, "order") || kw(0, "limit")) ? orE() : null;
+  const sort = []; let lim = null;
+  if (kw(0, "order")) {
+    p++; if (!kw(0, "by")) throw SYN; p++;
+    for (;;) { const f = fld(); let d = "asc";
+      if (kw(0, "asc")) p++; else if (kw(0, "desc")) { p++; d = "desc"; }
+      sort.push([f, d]); if (at(0) && at(0).k === ",") { p++; continue; } break; }
+  }
+  if (kw(0, "limit")) { p++; const t = tk[p];
+    if (!t || t.k !== "num" || !Number.isInteger(t.v) || t.v < 0) throw SYN; lim = t.v; p++; }
+  if (p < tk.length) throw SYN;
+  return { cond, sort, lim };
+}
+function ev(n, r) {
+  if (n.a) return ev(n.a[0], r) && ev(n.a[1], r);
+  if (n.o) return ev(n.o[0], r) || ev(n.o[1], r);
+  if (n.n) return !ev(n.n, r);
+  if (n.h) return Array.isArray(r[n.h[0]]) && r[n.h[0]].indexOf(n.h[1]) >= 0;
+  const v = r[n.c[0]], op = n.c[1], x = n.c[2];
+  if (x === null) return op === "=" ? v === null : op === "!=" ? v !== null : false;
+  if (op === "~") return typeof v === "string" && v.toLowerCase().indexOf(x.toLowerCase()) >= 0;
+  if (typeof v !== typeof x || Array.isArray(v) || Array.isArray(x)) return false;
+  return op === "=" ? v === x : op === "!=" ? v !== x : op === "<" ? v < x : op === "<=" ? v <= x : op === ">" ? v > x : op === ">=" ? v >= x : false;
+}
+function order(rows, spec) {
+  return rows.map((r, i) => ({ r, i })).sort((A, B) => {
+    for (let k = 0; k < spec.length; k++) {
+      const f = spec[k][0], a = A.r[f], b = B.r[f];
+      if (a === null || b === null) { if (a === null && b !== null) return 1; if (b === null && a !== null) return -1; continue; }
+      let c = typeof a === "number" && typeof b === "number" ? a - b
+            : typeof a === "string" && typeof b === "string" ? (a < b ? -1 : a > b ? 1 : 0) : 0;
+      if (spec[k][1] === "desc") c = -c;
+      if (c) return c;
+    }
+    return A.i - B.i;
+  }).map(x => x.r);
+}
+function render() {
+  const err = document.getElementById("error"), tb = document.getElementById("result");
+  err.textContent = ""; tb.textContent = "";
+  let plan;
+  try { plan = parse(document.getElementById("query").value); }
+  catch (e) { err.textContent = (e && e.msg) ? e.msg : "Syntaxfehler"; return; }
+  let rows = DATA.filter(r => !plan.cond || ev(plan.cond, r));
+  if (plan.sort.length) rows = order(rows, plan.sort);
+  if (plan.lim !== null) rows = rows.slice(0, plan.lim);
+  rows.forEach(r => {
+    const tr = document.createElement("tr");
+    [r.name, r.kategorie, r.preis, r.lager === null ? "–" : r.lager, r.datum, r.tags.join(", ")].forEach(v => {
+      const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  });
+}
+document.getElementById("query").addEventListener("input", render);
+render();
+</script>
+</body>
+</html>
