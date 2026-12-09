@@ -38,7 +38,7 @@ Antworte nur mit dem Code.`,
     ],
     loesungen: [
       {
-        modell: 'Unbekanntes Modell', datei: 'aufgaben/bohne/unbekannt.html', punkte: 9, zeilen: 133,
+        modell: 'Qwen 4', datei: 'aufgaben/bohne/qwen-4.html', punkte: 9, zeilen: 133,
         versagt: ['Mobile: Bei geöffnetem Menü rutschen Dark-Mode-Button und Warenkorb unter die Nav-Links (Reihenfolge im HTML).'],
         plus: ['Theme wird gespeichert und folgt dem System', 'Menü schliesst nach Klick auf Link', '„✓ Hinzugefügt“-Feedback am Button', 'Eigener „Über uns“-Bereich'],
       },
