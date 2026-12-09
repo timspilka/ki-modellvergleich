@@ -1,0 +1,46 @@
+<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"><title>Datenfilter</title><style>
+*{margin:0;box-sizing:border-box}body{font:14px/1.4 system-ui;padding:16px;background:#1a1a2e;color:#e0e0e0}
+input{width:100%;padding:8px;font:inherit;background:#16213e;color:#e0e0e0;border:1px solid #0f3460;border-radius:4px;margin-bottom:8px}
+#error{color:#e74c3c;min-height:20px;margin-bottom:4px;font-size:13px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #0f3460}
+th{background:#16213e;position:sticky;top:0}tr:hover{background:#16213e55}
+</style></head><body><input id="query" placeholder="z.B. kategorie=&quot;Kaffee&quot; and preis<15 order by preis desc limit 3">
+<div id="error"></div><table><thead><tr><th>Name</th><th>Kategorie</th><th>Preis</th><th>Lager</th><th>Datum</th><th>Tags</th></tr></thead><tbody id="result"></tbody></table>
+<script>
+const DATA=[{name:"Espresso Classico",kategorie:"Kaffee",preis:14.9,lager:12,datum:"2026-03-01",tags:["bohnen","stark"]},{name:"Bio Hochland",kategorie:"Kaffee",preis:18.5,lager:0,datum:"2026-05-12",tags:["bio","bohnen"]},{name:'Der "Klassiker"',kategorie:"Kaffee",preis:9.9,lager:null,datum:"2025-11-20",tags:["gemahlen"]},{name:"Grüntee Sencha",kategorie:"Tee",preis:7.5,lager:30,datum:"2026-01-15",tags:["bio","vegan"]},{name:"Earl Grey",kategorie:"Tee",preis:6.2,lager:4,datum:"2025-09-03",tags:["vegan"]},{name:"Chai Latte",kategorie:"Tee",preis:9.9,lager:null,datum:"2026-02-28",tags:[]},{name:"Milchaufschäumer",kategorie:"Zubehör",preis:49,lager:3,datum:"2026-04-02",tags:[]},{name:"Handmühle",kategorie:"Zubehör",preis:89,lager:7,datum:"2025-12-24",tags:["edelstahl"]},{name:"Kakao bio",kategorie:"Kakao",preis:11,lager:15,datum:"2026-06-30",tags:["bio","vegan"]},{name:"Cold Brew",kategorie:"Kaffee",preis:22,lager:2,datum:"2026-07-01",tags:["vegan","kalt"]}];
+const FIELDS=new Set(["name","kategorie","preis","lager","datum","tags"]);
+function tokenize(s){const t=[];let i=0;const kw=/^(and|or|not|has|null|order|by|asc|desc|limit)\b/i;
+const ops=/^(!=|<=|>=|[=<>~])/;while(i<s.length){if(/\s/.test(s[i])){i++;continue}
+let m;const r=s.slice(i);if(s[i]==='"'){let v="";i++;while(i<s.length&&s[i]!=='"'){if(s[i]==='\\'&&s[i+1]==='"'){v+='"';i+=2}else{v+=s[i];i++}}
+if(i>=s.length)throw"Syntaxfehler";i++;t.push({t:"str",v});continue}if(s[i]==='('||s[i]===')'){t.push({t:s[i]});i++;continue}
+if((m=r.match(ops))){t.push({t:"op",v:m[0]});i+=m[0].length;continue}if((m=r.match(kw))){t.push({t:"kw",v:m[0].toLowerCase()});i+=m[0].length;continue}
+if((m=r.match(/^-?\d+(\.\d+)?/))){t.push({t:"num",v:parseFloat(m[0])});i+=m[0].length;continue}
+if((m=r.match(/^[a-zäöüß_]\w*/i))){const n=m[0];if(!FIELDS.has(n))throw"Unbekanntes Feld: "+n;t.push({t:"field",v:n});i+=n.length;continue}throw"Syntaxfehler"}return t}
+function parse(q){q=q.trim();if(!q)return{filter:null,order:[],limit:null};const tk=tokenize(q);let p=0;
+function peek(){return tk[p]||null}function eat(t,v){const c=peek();if(!c||c.t!==t||(v!==undefined&&c.v!==v))throw"Syntaxfehler";p++;return c}
+function isKw(v){const c=peek();return c&&c.t==="kw"&&c.v===v}
+function val(){const c=peek();if(!c)throw"Syntaxfehler";if(c.t==="num"){p++;return{t:"num",v:c.v}}if(c.t==="str"){p++;return{t:"str",v:c.v}}if(c.t==="kw"&&c.v==="null"){p++;return{t:"null"}}throw"Syntaxfehler"}
+function atom(){if(isKw("not")){p++;return{t:"not",e:atom()}}if(peek()&&peek().t==="("){p++;const e=expr();eat(")");return e}
+const f=eat("field");const fn=f.v;const c=peek();if(c&&c.t==="kw"&&c.v==="has"){p++;const s=eat("str");return{t:"has",f:fn,v:s.v}}
+if(c&&c.t==="op"){p++;const v=val();return{t:"cmp",f:fn,op:c.v,v}}throw"Syntaxfehler"}
+function andE(){let l=atom();while(isKw("and")){p++;l={t:"and",l,r:atom()}}return l}
+function expr(){let l=andE();while(isKw("or")){p++;l={t:"or",l,r:andE()}}return l}
+let filter=null,order=[],limit=null;const hasCondStart=peek()&&(peek().t==="field"||peek().t==="kw"&&peek().v==="not"||peek().t==="(");
+if(hasCondStart)filter=expr();if(isKw("order")){p++;eat("kw","by");do{const f=eat("field").v;let d="asc";if(isKw("asc")||isKw("desc")){d=peek().v;p++}order.push({f,d})}while(peek()&&peek().t==="op"&&peek().v===","?!!++p:false)}
+if(isKw("limit")){p++;limit=eat("num").v;if(limit<0||limit!==Math.floor(limit))throw"Syntaxfehler"}if(p<tk.length)throw"Syntaxfehler";return{filter,order,limit}}
+function ev(node,row){if(!node)return true;if(node.t==="not")return!ev(node.e,row);if(node.t==="and")return ev(node.l,row)&&ev(node.r,row);
+if(node.t==="or")return ev(node.l,row)||ev(node.r,row);if(node.t==="has"){const a=row[node.f];if(!Array.isArray(a))return false;return a.includes(node.v)}
+if(node.t==="cmp"){const rv=row[node.f],op=node.op,nv=node.v;if(op==="~"){if(rv===null||rv===undefined)return false;if(nv.t!=="str")return false;return String(rv).toLowerCase().includes(nv.v.toLowerCase())}
+if(op==="="&&nv.t==="null")return rv===null;if(op==="!="&&nv.t==="null")return rv!==null;if(rv===null||rv===undefined)return false;
+if(nv.t==="num"){if(typeof rv!=="number")return false;const n=nv.v;if(op==="=")return rv===n;if(op==="!=")return rv!==n;if(op==="<")return rv<n;if(op==="<=")return rv<=n;if(op===">")return rv>n;if(op===">=")return rv>=n}
+if(nv.t==="str"){if(typeof rv!=="string")return false;const s=nv.v;if(op==="=")return rv===s;if(op==="!=")return rv!==s;if(op==="<")return rv<s;if(op==="<=")return rv<=s;if(op===">")return rv>s;if(op===">=")return rv>=s}return false}return false}
+function run(q){const{filter,order,limit}=parse(q);let r=DATA.map((d,i)=>({d,i})).filter(x=>ev(filter,x.d));
+if(order.length){r.sort((a,b)=>{for(const{f,d}of order){const av=a.d[f],bv=b.d[f];if(av===null&&bv===null)continue;if(av===null)return 1;if(bv===null)return-1;
+if(av<bv)return d==="asc"?-1:1;if(av>bv)return d==="asc"?1:-1}return a.i-b.i})}
+if(limit!==null)r=r.slice(0,limit);return r.map(x=>x.d)}
+function render(){const q=document.getElementById("query").value,err=document.getElementById("error"),tb=document.getElementById("result");
+try{const rows=run(q);err.textContent="";tb.innerHTML=rows.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.kategorie)}</td><td>${r.preis}</td><td>${r.lager===null?"null":r.lager}</td><td>${r.datum}</td><td>${r.tags.join(", ")}</td></tr>`).join("")}
+catch(e){err.textContent=e;tb.innerHTML=""}}
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
+document.getElementById("query").addEventListener("input",render);render();
+</script></body></html>

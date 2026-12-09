@@ -216,6 +216,11 @@ Antworte nur mit dem Code.`,
     ],
     loesungen: [
       {
+        modell: 'Claude Opus 4.6 (medium)', datei: 'aufgaben/filter/opus-4-6-medium.html', punkte: 8, zeilen: 46,
+        versagt: ['Komma bei order by → Syntaxfehler', 'preis ~ "9" findet Treffer (Zahl als Text)'],
+        info: 'Der Tokenizer kennt kein Komma, deshalb funktioniert keine Sortierung nach mehreren Feldern. ~ wandelt Zahlen mit String() um, statt den Vergleich bei falschem Typ abzulehnen.',
+      },
+      {
         modell: 'Claude Opus 5.5', datei: 'aufgaben/filter/opus-5-5.html', punkte: 10, zeilen: 150, selbst: true,
         versagt: [],
       },
