@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini-Lisp REPL</title>
+<style>
+  body { margin: 0; background: #111; color: #e5e5e5; font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+  .wrap { max-width: 800px; margin: 0 auto; padding: 1.5rem; display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; }
+  h1 { font-size: 1rem; color: #a3e635; margin: 0 0 .25rem; }
+  .hint { color: #737373; font-size: 12px; margin-bottom: 1rem; }
+  #log { flex: 1; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
+  .in { color: #93c5fd; } .in::before { content: "λ> "; color: #525252; }
+  .out { color: #e5e5e5; margin-bottom: .4rem; } .err { color: #f87171; margin-bottom: .4rem; }
+  .prompt { display: flex; gap: .5rem; border-top: 1px solid #262626; padding-top: .75rem; }
+  .prompt span { color: #a3e635; }
+  textarea { flex: 1; background: transparent; color: inherit; border: 0; outline: 0; font: inherit; resize: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Mini-Lisp</h1>
+  <div class="hint">Enter = ausführen · Shift+Enter = neue Zeile · ↑/↓ = Historie</div>
+  <div id="log" aria-live="polite"></div>
+  <div class="prompt"><span>λ&gt;</span><textarea id="input" rows="1" autofocus spellcheck="false" aria-label="Lisp-Eingabe"></textarea></div>
+</div>
+<script>
+class Env {
+  constructor(vars = new Map(), outer = null) { this.vars = vars; this.outer = outer; }
+  find(k) {
+    for (let e = this; e; e = e.outer) if (e.vars.has(k)) return e;
+    throw new Error(`${k} ist nicht definiert`);
+  }
+}
+class Proc { constructor(params, body, env) { this.params = params; this.body = body; this.env = env; } }
+
+// --- Parser ---
+function tokenize(src) { return src.replace(/;.*$/gm, '').replace(/([()'])/g, ' $1 ').trim().split(/\s+/).filter(Boolean); }
+function read(tokens) {
+  if (!tokens.length) throw new Error('Syntaxfehler: unerwartetes Ende, fehlt eine ")"?');
+  const t = tokens.shift();
+  if (t === "'") return ['quote', read(tokens)];
+  if (t === ')') throw new Error('Syntaxfehler: unerwartete ")"');
+  if (t === '(') {
+    const list = [];
+    while (tokens[0] !== ')') { if (!tokens.length) throw new Error('Syntaxfehler: fehlende ")"'); list.push(read(tokens)); }
+    tokens.shift(); return list;
+  }
+  if (/^-?(\d+\.?\d*|\.\d+)$/.test(t)) return Number(t);
+  if (t === '#t' || t === '#f') return t === '#t';
+  return t;
+}
+function parseAll(src) { const t = tokenize(src), out = []; while (t.length) out.push(read(t)); return out; }
+
+// --- Builtins ---
+const num = x => { if (typeof x !== 'number') throw new Error(`${show(x)} ist keine Zahl`); return x; };
+const isList = x => Array.isArray(x);
+const global = new Env(new Map(Object.entries({
+  '+': (...a) => a.reduce((s, x) => s + num(x), 0),
+  '*': (...a) => a.reduce((s, x) => s * num(x), 1),
+  '-': (a, ...r) => r.length ? r.reduce((s, x) => s - num(x), num(a)) : -num(a),
+  '/': (a, ...r) => r.reduce((s, x) => { if (num(x) === 0) throw new Error('Division durch 0'); return s / x; }, num(a)),
+  '=': (a, b) => num(a) === num(b), '<': (a, b) => num(a) < num(b), '>': (a, b) => num(a) > num(b),
+  'list': (...a) => a,
+  'cons': (a, l) => { if (!isList(l)) throw new Error('cons erwartet eine Liste'); return [a, ...l]; },
+  'car': l => { if (!isList(l) || !l.length) throw new Error('car: leere Liste oder keine Liste'); return l[0]; },
+  'cdr': l => { if (!isList(l) || !l.length) throw new Error('cdr: leere Liste oder keine Liste'); return l.slice(1); },
+  'null?': l => isList(l) && l.length === 0,
+})));
+
+// --- Evaluator mit Tail-Call-Optimierung (Endaufrufe laufen in der Schleife statt im JS-Stack) ---
+function evaluate(x, env) {
+  while (true) {
+    if (typeof x === 'string') return env.find(x).vars.get(x);
+    if (!isList(x)) return x;
+    if (!x.length) throw new Error('leerer Ausdruck ()');
+    const [op, ...args] = x;
+    const runBody = body => { for (let i = 0; i < body.length - 1; i++) evaluate(body[i], env); return body[body.length - 1]; };
+    switch (op) {
+      case 'quote': return args[0];
+      case 'if': x = evaluate(args[0], env) !== false ? args[1] : (args.length > 2 ? args[2] : false); continue;
+      case 'define':
+        if (isList(args[0])) { const [name, ...params] = args[0]; env.vars.set(name, new Proc(params, args.slice(1), env)); return name; }
+        env.vars.set(args[0], evaluate(args[1], env)); return args[0];
+      case 'set!': { const v = evaluate(args[1], env); env.find(args[0]).vars.set(args[0], v); return v; }
+      case 'lambda': return new Proc(args[0], args.slice(1), env);
+      case 'begin': x = runBody(args); continue;
+      case 'let':
+        env = new Env(new Map(args[0].map(([k, v]) => [k, evaluate(v, env)])), env);
+        x = runBody(args.slice(1)); continue;
+      default: {
+        const f = evaluate(op, env), vals = args.map(a => evaluate(a, env));
+        if (f instanceof Proc) {
+          if (vals.length !== f.params.length) throw new Error(`erwartet ${f.params.length} Argument(e), erhalten ${vals.length}`);
+          env = new Env(new Map(f.params.map((p, i) => [p, vals[i]])), f.env);
+          x = runBody(f.body); continue;
+        }
+        if (typeof f === 'function') return f(...vals);
+        throw new Error(`${show(f)} ist keine Funktion`);
+      }
+    }
+  }
+}
+
+function show(x) {
+  if (x === true) return '#t'; if (x === false) return '#f';
+  if (isList(x)) return '(' + x.map(show).join(' ') + ')';
+  if (x instanceof Proc) return '#<lambda>';
+  if (typeof x === 'function') return '#<builtin>';
+  return String(x);
+}
+
+// --- REPL-UI ---
+const log = document.getElementById('log'), input = document.getElementById('input');
+const history = []; let hIndex = 0;
+function print(text, cls) { const d = document.createElement('div'); d.className = cls; d.textContent = text; log.appendChild(d); log.scrollTop = log.scrollHeight; }
+function run(src) {
+  print(src, 'in');
+  try { for (const expr of parseAll(src)) print(show(evaluate(expr, global)), 'out'); }
+  catch (e) { print('Fehler: ' + (e instanceof RangeError ? 'Rekursion zu tief (kein Endaufruf)' : e.message), 'err'); }
+}
+const grow = () => { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; };
+input.addEventListener('input', grow);
+input.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    const src = input.value.trim(); if (!src) return;
+    history.push(src); hIndex = history.length; input.value = ''; grow(); run(src);
+  } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !input.value.includes('\n')) {
+    e.preventDefault();
+    hIndex = Math.max(0, Math.min(history.length, hIndex + (e.key === 'ArrowUp' ? -1 : 1)));
+    input.value = history[hIndex] ?? ''; grow();
+  }
+});
+</script>
+</body>
+</html>

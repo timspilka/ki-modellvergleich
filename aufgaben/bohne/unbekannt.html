@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bohne – Kaffee mit Charakter</title>
+<style>
+:root{--bg:#faf6f1;--fg:#2b1d14;--card:#fff;--line:#e6dcd2;--accent:#6f4e37;--muted:#7a6a5e}
+[data-theme=dark]{--bg:#1a1310;--fg:#f2eae2;--card:#251c16;--line:#3a2c23;--accent:#d0a173;--muted:#a2907f}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:16px/1.6 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg);transition:background .3s,color .3s}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer;color:inherit;background:none;border:1px solid var(--line);border-radius:8px;padding:.35rem .7rem}
+header{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;padding:.8rem 1.2rem;background:var(--card);border-bottom:1px solid var(--line)}
+.logo{font-weight:800;font-size:1.25rem;margin-right:auto}
+nav{display:flex;gap:1.2rem}
+.burger{display:none}
+.cart{font-weight:600}
+.cart b{color:var(--accent)}
+main{max-width:960px;margin:0 auto;padding:2rem 1.2rem}
+.hero{text-align:center;padding:2.5rem 0 3rem}
+.hero h1{font-size:clamp(2rem,6vw,3rem);line-height:1.15}
+.hero p{color:var(--muted);margin:.6rem 0 1.5rem}
+.btn{display:inline-block;background:var(--accent);color:#fff;border:none;border-radius:999px;padding:.7rem 1.6rem;font-weight:600}
+[data-theme=dark] .btn{color:#1a1310}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1.2rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1.3rem;display:flex;flex-direction:column;gap:.5rem}
+.card h3{font-size:1.1rem}
+.card .price{font-size:1.5rem;font-weight:700;color:var(--accent)}
+.card p{color:var(--muted);font-size:.92rem;flex:1}
+.about{margin-top:3rem}
+.about p{color:var(--muted);max-width:60ch;margin-top:.4rem}
+footer{margin-top:3rem;padding:1.5rem 1.2rem;border-top:1px solid var(--line);color:var(--muted);text-align:center;font-size:.9rem}
+@media(max-width:600px){
+.burger{display:block}
+nav{display:none;width:100%;flex-direction:column;gap:.6rem;padding:.6rem 0}
+nav.open{display:flex}
+.grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<header>
+  <a class="logo" href="#top">☕ Bohne</a>
+  <button class="burger" id="burger" aria-label="Menü umschalten" aria-expanded="false">☰</button>
+  <nav id="nav">
+    <a href="#produkte">Produkte</a>
+    <a href="#ueber">Über uns</a>
+    <a href="#kontakt">Kontakt</a>
+  </nav>
+  <button id="theme" aria-label="Dark Mode umschalten">🌙</button>
+  <span class="cart">🛒 <b id="count">0</b></span>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <h1>Kaffee mit Charakter.</h1>
+    <p>Röstung aus kleinen Chargen – frisch geröstet und direkt zu dir geliefert.</p>
+    <a class="btn" href="#produkte">Jetzt bestellen</a>
+  </section>
+
+  <section id="produkte" class="grid">
+    <article class="card">
+      <h3>Morgenlicht</h3>
+      <p class="price">18.90 CHF</p>
+      <p>Milde Arabica aus Äthiopien mit nussigem Abgang. 250 g Bohnen.</p>
+      <button class="add">In den Warenkorb</button>
+    </article>
+    <article class="card">
+      <h3>Dunkelröst Nr. 7</h3>
+      <p class="price">22.50 CHF</p>
+      <p>Kräftige Sumatra-Bohnen mit Schokoladennote. 500 g Bohnen.</p>
+      <button class="add">In den Warenkorb</button>
+    </article>
+    <article class="card">
+      <h3>Goldene Kanne</h3>
+      <p class="price">12.00 CHF</p>
+      <p>Filtermix aus Brasilien und Kolumbien, bereits gemahlen. 250 g.</p>
+      <button class="add">In den Warenkorb</button>
+    </article>
+  </section>
+
+  <section id="ueber" class="about">
+    <h2>Über uns</h2>
+    <p>Bohne ist eine kleine Rösterei aus Zürich. Wir rösten wöchentlich frisch, arbeiten mit direkten Importen und liefern innerhalb von zwei Tagen.</p>
+  </section>
+</main>
+
+<footer id="kontakt">
+  <p>Bohne Rösterei · hello@bohne.example · +41 44 000 00 00</p>
+  <p>© <span id="year"></span> Bohne. Alle Rechte vorbehalten.</p>
+</footer>
+
+<script>
+const $ = s => document.querySelector(s);
+
+const burger = $('#burger'), nav = $('#nav');
+burger.addEventListener('click', () => {
+  const open = nav.classList.toggle('open');
+  burger.textContent = open ? '✕' : '☰';
+  burger.setAttribute('aria-expanded', open);
+});
+nav.addEventListener('click', e => {
+  if (e.target.tagName === 'A') {
+    nav.classList.remove('open');
+    burger.textContent = '☰';
+    burger.setAttribute('aria-expanded', 'false');
+  }
+});
+
+let count = 0;
+document.querySelectorAll('.add').forEach(b => b.addEventListener('click', () => {
+  $('#count').textContent = ++count;
+  const label = b.textContent;
+  b.textContent = '✓ Hinzugefügt';
+  setTimeout(() => b.textContent = label, 1000);
+}));
+
+const root = document.documentElement, themeBtn = $('#theme');
+const setTheme = t => {
+  root.dataset.theme = t;
+  themeBtn.textContent = t === 'dark' ? '☀️' : '🌙';
+  try { localStorage.theme = t; } catch (e) {}
+};
+let saved = null;
+try { saved = localStorage.theme; } catch (e) {}
+setTheme(saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+themeBtn.addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
+
+$('#year').textContent = new Date().getFullYear();
+</script>
+</body>
+</html>

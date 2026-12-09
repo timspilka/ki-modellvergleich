@@ -1,0 +1,74 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Mini Spreadsheet</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font:14px/1.4 system-ui;background:#1a1a2e;display:flex;justify-content:center;padding:40px}
+table{border-collapse:collapse;background:#16213e}
+th{background:#0f3460;color:#e0e0e0;padding:6px 12px;font-weight:500;min-width:90px}
+td{border:1px solid #1a1a3e;padding:0}
+input{width:100%;padding:6px 8px;border:none;background:#1a1a40;color:#e0e0e0;font:inherit;outline:none}
+input:focus{background:#0f3460;box-shadow:inset 0 0 0 2px #e94560}
+.err{color:#e94560;font-style:italic}
+</style></head><body>
+<table><thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th></tr></thead>
+<tbody id="grid"></tbody></table>
+<script>
+const COLS=5,ROWS=8,cells={},deps={};
+const grid=document.getElementById('grid');
+for(let r=1;r<=ROWS;r++){const tr=document.createElement('tr');
+ const th=document.createElement('th');th.textContent=r;tr.appendChild(th);
+ for(let c=0;c<COLS;c++){const id=String.fromCharCode(65+c)+r;
+  const td=document.createElement('td'),inp=document.createElement('input');
+  inp.dataset.id=id;cells[id]={raw:'',value:0,el:inp};
+  inp.addEventListener('focus',()=>{inp.value=cells[id].raw;inp.classList.remove('err')});
+  inp.addEventListener('blur',()=>{const v=inp.value;if(v!==cells[id].raw){cells[id].raw=v;recalcAll()}else show(id)});
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();inp.blur()}});
+  td.appendChild(inp);tr.appendChild(td)}grid.appendChild(tr)}
+
+function show(id){const c=cells[id];if(typeof c.value==='string'&&c.value[0]==='#'){c.el.value=c.value;c.el.classList.add('err')}
+ else{c.el.value=c.value===0&&c.raw===''?'':c.value;c.el.classList.remove('err')}}
+
+function parseRef(s){const m=s.match(/^([A-E])([1-8])$/);if(!m)return null;return s}
+
+function tokenize(expr){const t=[];let i=0;
+ while(i<expr.length){if(' '===expr[i]){i++;continue}
+  if(/\d/.test(expr[i])||expr[i]==='.'&&i+1<expr.length&&/\d/.test(expr[i+1])){let n='';while(i<expr.length&&(/\d/.test(expr[i])||expr[i]==='.')){n+=expr[i++]}t.push({t:'N',v:parseFloat(n)})}
+  else if(/[A-E]/i.test(expr[i])&&i+1<expr.length&&/[1-8]/.test(expr[i+1])){const c=expr[i].toUpperCase()+expr[i+1];i+=2;t.push({t:'R',v:c})}
+  else if(expr.slice(i,i+3).toUpperCase()==='SUM'){t.push({t:'F',v:'SUM'});i+=3}
+  else if('+-*/(),:'.includes(expr[i])){t.push({t:'O',v:expr[i++]})}
+  else if(/[A-Z]/i.test(expr[i])){let w='';while(i<expr.length&&/[A-Z]/i.test(expr[i]))w+=expr[i++].toUpperCase();
+   if(w.length===1&&i<expr.length&&/[1-9]/.test(expr[i])){const ref=w+expr[i++];if(!parseRef(ref))return null;t.push({t:'R',v:ref})}else return null}
+  else return null}return t}
+
+function evaluate(id,visiting){
+ const c=cells[id];if(!c)return '#REF';const raw=c.raw.trim();
+ if(raw===''){c.value=0;return 0}
+ if(raw[0]!=='='){const n=Number(raw);if(isNaN(n)){c.value=raw;return raw}c.value=n;return n}
+ if(visiting.has(id)){c.value='#CYCLE';return '#CYCLE'}
+ visiting.add(id);
+ try{const tokens=tokenize(raw.slice(1));if(!tokens)throw'ERR';
+  const refs=new Set();tokens.forEach(t=>{if(t.t==='R')refs.add(t.v)});
+  if(!deps[id])deps[id]=new Set();deps[id]=refs;
+  let pos=0;
+  function val(r){if(!cells[r])throw'REF';const v=evaluate(r,visiting);if(typeof v==='string'&&v[0]==='#')throw v.slice(1);return v}
+  function peek(){return pos<tokens.length?tokens[pos]:null}
+  function eat(v){if(peek()&&peek().v===v){pos++;return true}return false}
+  function expr(){let left=term();while(peek()&&(peek().v==='+'||peek().v==='-')){const op=tokens[pos++].v;const r=term();left=op==='+'?left+r:left-r}return left}
+  function term(){let left=factor();while(peek()&&(peek().v==='*'||peek().v==='/')){const op=tokens[pos++].v;const r=factor();if(op==='/'&&r===0)throw'DIV0';left=op==='*'?left*r:left/r}return left}
+  function factor(){if(eat('(')){const v=expr();eat(')');return v}
+   if(peek()&&peek().v==='-'){pos++;return-factor()}
+   if(peek()&&peek().v==='+'){pos++;return factor()}
+   const tk=peek();if(!tk)throw'ERR';pos++;
+   if(tk.t==='N')return tk.v;if(tk.t==='R')return Number(val(tk.v))||0;
+   if(tk.t==='F'&&tk.v==='SUM'){eat('(');const s=peek();if(!s||s.t!=='R')throw'ERR';pos++;
+    if(!eat(':'))throw'ERR';const e=peek();if(!e||e.t!=='R')throw'ERR';pos++;eat(')');
+    const sc=s.v[0].charCodeAt(0),sr=+s.v[1],ec=e.v[0].charCodeAt(0),er=+e.v[1];let sum=0;
+    for(let ci=sc;ci<=ec;ci++)for(let ri=sr;ri<=er;ri++){const ref=String.fromCharCode(ci)+ri;sum+=Number(val(ref))||0}return sum}
+   throw'ERR'}
+  const result=expr();if(pos<tokens.length)throw'ERR';
+  const r=Math.round(result*1e10)/1e10;c.value=r;return r;
+ }catch(e){const msg=typeof e==='string'?'#'+e:'#ERR';c.value=msg;return msg}}
+
+function recalcAll(){for(const id in cells){deps[id]=new Set()}
+ for(const id in cells)evaluate(id,new Set());
+ for(const id in cells)if(document.activeElement!==cells[id].el)show(id)}
+</script></body></html>

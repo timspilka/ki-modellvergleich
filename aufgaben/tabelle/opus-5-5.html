@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini-Tabellenkalkulation</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #f5f5f4; color: #1c1917; padding: 2rem; }
+  h1 { font-size: 1.3rem; margin-bottom: .5rem; } p { color: #57534e; font-size: .9rem; margin-bottom: 1rem; }
+  table { border-collapse: collapse; background: #fff; box-shadow: 0 1px 3px #0002; }
+  th { background: #e7e5e4; font-weight: 600; font-size: .85rem; padding: .3rem .6rem; border: 1px solid #d6d3d1; }
+  td { border: 1px solid #d6d3d1; padding: 0; }
+  input {
+    width: 7rem; border: none; padding: .4rem .5rem; font: 14px/1.2 ui-monospace, monospace;
+    text-align: right; background: transparent; outline: none;
+  }
+  input:focus { background: #eff6ff; box-shadow: inset 0 0 0 2px #3b82f6; text-align: left; }
+  input.err { color: #dc2626; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Mini-Tabellenkalkulation</h1>
+<p>Formeln mit „=“ beginnen, z. B. <code>=A1+B2*2</code> oder <code>=SUM(A1:B3)</code>. Enter bestätigt, Esc verwirft.</p>
+<table id="grid"></table>
+
+<script>
+const COLS = 'ABCDE', ROWS = 8, raw = {}, inputs = {};
+let cache = {}, stack = [];
+
+function cellValue(id) {
+  if (stack.includes(id)) throw '#CYCLE';
+  if (id in cache) { if (cache[id].err) throw cache[id].err; return cache[id].v; }
+  stack.push(id);
+  try { const v = compute(raw[id] || ''); cache[id] = { v }; return v; }
+  catch (e) { const err = typeof e === 'string' ? e : '#ERR'; cache[id] = { err }; throw err; }
+  finally { stack.pop(); }
+}
+
+function compute(src) {
+  src = src.trim();
+  if (src.startsWith('=')) return evaluate(src.slice(1)); if (src === '') return 0;
+  return isNaN(Number(src)) ? src : Number(src);
+}
+
+const num = v => { if (typeof v !== 'number') throw '#ERR'; return v; };
+
+function ref(k) {
+  const m = /^([A-Z]+)(\d+)$/.exec(k || '');
+  if (!m) throw '#ERR';
+  const r = +m[2];
+  if (m[1].length !== 1 || !COLS.includes(m[1]) || r < 1 || r > ROWS) throw '#REF';
+  return m[1] + r;
+}
+
+function tokenize(s) {
+  const t = [], re = /\s*(\d+\.?\d*|\.\d+|[A-Za-z]+\d*|[-+*/(),:])/y;
+  while (s.slice(re.lastIndex).trim()) {
+    const m = re.exec(s);
+    if (!m) throw '#ERR';
+    t.push(m[1].toUpperCase());
+  }
+  return t;
+}
+
+function evaluate(src) {
+  const t = tokenize(src); let p = 0;
+  const peek = () => t[p], next = () => t[p++], expect = c => { if (next() !== c) throw '#ERR'; };
+
+  const expr = () => {
+    let v = term();
+    while (peek() === '+' || peek() === '-') v = next() === '+' ? v + term() : v - term();
+    return v;
+  };
+  const term = () => {
+    let v = factor();
+    while (peek() === '*' || peek() === '/') {
+      const op = next(), r = factor();
+      if (op === '*') v *= r;
+      else { if (r === 0) throw '#DIV0'; v /= r; }
+    }
+    return v;
+  };
+  const sumArg = () => {
+    if (t[p + 1] !== ':') return expr();
+    const a = ref(next()); next(); const b = ref(next());
+    const [c1, c2] = [COLS.indexOf(a[0]), COLS.indexOf(b[0])].sort((x, y) => x - y);
+    const [r1, r2] = [+a.slice(1), +b.slice(1)].sort((x, y) => x - y);
+    let s = 0;
+    for (let c = c1; c <= c2; c++)
+      for (let r = r1; r <= r2; r++) {
+        const v = cellValue(COLS[c] + r);
+        if (typeof v === 'number') s += v;
+      }
+    return s;
+  };
+  const factor = () => {
+    const k = next();
+    if (k === undefined) throw '#ERR';
+    if (k === '-') return -factor(); if (k === '+') return factor();
+    if (/^[\d.]/.test(k)) return parseFloat(k);
+    if (k === '(') { const v = expr(); expect(')'); return v; }
+    if (k === 'SUM') {
+      expect('('); let s = 0;
+      do s += sumArg(); while (peek() === ',' && next());
+      expect(')'); return s;
+    }
+    if (/^[A-Z]+\d+$/.test(k)) return num(cellValue(ref(k)));
+    throw '#ERR';
+  };
+
+  const v = expr();
+  if (p < t.length || !isFinite(v)) throw '#ERR';
+  return v;
+}
+
+function render() {
+  cache = {}; stack = [];
+  for (const id in inputs) {
+    const inp = inputs[id];
+    if (document.activeElement === inp) continue;
+    let out;
+    try { const v = cellValue(id); out = raw[id] ? String(typeof v === 'number' ? +v.toFixed(10) : v) : ''; }
+    catch (e) { out = e; }
+    inp.value = out;
+    inp.classList.toggle('err', out.startsWith('#'));
+  }
+}
+
+const grid = document.getElementById('grid');
+grid.innerHTML = '<tr><th></th>' + [...COLS].map(c => `<th>${c}</th>`).join('') + '</tr>';
+for (let r = 1; r <= ROWS; r++) {
+  const tr = grid.insertRow();
+  tr.innerHTML = `<th>${r}</th>`;
+  for (const c of COLS) {
+    const id = c + r, inp = document.createElement('input');
+    inp.setAttribute('aria-label', id);
+    inp.onfocus = () => { inp.value = raw[id] || ''; inp.classList.remove('err'); };
+    inp.onblur = () => { raw[id] = inp.value.trim(); render(); };
+    inp.onkeydown = e => {
+      if (e.key === 'Enter') (inputs[c + (r + 1)] || inp)[r < ROWS ? 'focus' : 'blur']();
+      if (e.key === 'Escape') { inp.value = raw[id] || ''; inp.blur(); }
+    };
+    inputs[id] = inp;
+    tr.insertCell().appendChild(inp);
+  }
+}
+render();
+</script>
+</body>
+</html>

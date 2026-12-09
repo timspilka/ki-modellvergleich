@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+
+<html lang="de"><head><meta charset="utf-8"><title>Mini-Kalkulation</title>
+<style>
+body{font:14px system-ui;margin:20px}
+table{border-collapse:collapse}
+td{padding:0}
+.h{text-align:center;font-weight:bold;background:#eee;width:64px;height:28px;border:1px solid #bbb}
+input{width:64px;height:28px;border:1px solid #999;padding:2px 4px;font:14px monospace;box-sizing:border-box}
+input.err{color:#c00;font-weight:bold}
+</style></head><body>
+<table id="t"></table>
+<script>
+const COLS="ABCDE",ROWS=8,raw={},inp={};
+function build(){
+ const t=document.getElementById("t");
+ let h="<tr><td class='h'></td>";
+ for(const c of COLS)h+="<td class='h'>"+c+"</td>";
+ t.innerHTML=h+"</tr>";
+ for(let r=1;r<=ROWS;r++){
+  const tr=t.insertRow();
+  const th=tr.insertCell();th.className="h";th.textContent=r;
+  for(const c of COLS){
+   const k=c+r,i=document.createElement("input");
+   inp[k]=i;raw[k]="";
+   i.onfocus=()=>{i.value=raw[k];};
+   i.onblur=()=>{raw[k]=i.value;recalc();};
+   i.oninput=()=>{raw[k]=i.value;recalc();};
+   tr.insertCell().appendChild(i);
+  }
+ }
+}
+function calc(k,st){
+ if(st.includes(k))return"#CYCLE";
+ if(!(k[0]>="A"&&k[0]<="E")||+k.slice(1)<1||+k.slice(1)>ROWS)return"#REF";
+ const s=raw[k];
+ if(s==null||s==="")return 0;
+ if(s[0]!=="=")return/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s.trim())?+s:s;
+ st.push(k);
+ try{
+  const v=parse(s.slice(1).trim(),st);
+  st.pop();
+  return(typeof v==="number"&&isFinite(v))?v:"#ERR";
+ }catch(e){st.pop();return typeof e==="string"?e:"#ERR";}
+}
+function val(k,st){
+ const v=calc(k,st);
+ if(typeof v==="number")return v;
+ if(typeof v==="string"&&v[0]==="#")throw v;
+ throw"#ERR";
+}
+function parse(f,st){
+ const t=f.match(/([A-Za-z]+\d+)|(\d+\.?\d*|\.\d+)|([+\-*/()])/g);
+ if(!t)throw 0;
+ let p=0;
+ function ref(m){
+  if(!/^[A-Za-z]+\d+$/.test(m))throw 0;
+  const u=m.toUpperCase(),c=u.charCodeAt(0)-65,r=+u.slice(1);
+  if(c<0||c>=5||r<1||r>ROWS)throw"#REF";
+  return u;
+ }
+ function fact(){
+  if(t[p]==="-"){p++;return-fact();}
+  if(t[p]==="+"){p++;return fact();}
+  if(t[p]==="("){p++;const v=expr();if(t[p]!==")")throw 0;p++;return v;}
+  const m=t[p];
+  if(m===undefined)throw 0;
+  p++;
+  if(/^[A-Za-z]+$/.test(m)){
+   if(m.toUpperCase()!=="SUM"||t[p++]!=="(")throw 0;
+   const a=ref(t[p++]);if(t[p]!==":")throw 0;p++;
+   const b=ref(t[p++]);if(t[p]!==")")throw 0;p++;
+   let s=0;
+   for(let c=a.charCodeAt(0);c<=b.charCodeAt(0);c++)
+    for(let r=+a.slice(1);r<=+b.slice(1);r++)s+=val(String.fromCharCode(c)+r,st);
+   return s;
+  }
+  if(/^\d/.test(m))return parseFloat(m);
+  return val(ref(m),st);
+ }
+ function term(){
+  let v=fact();
+  while(t[p]==="*"||t[p]==="/"){
+   const o=t[p++],r=fact();
+   if(o==="/"&&r===0)throw"#DIV0";
+   v=o==="*"?v*r:v/r;
+  }
+  return v;
+ }
+ function expr(){
+  let v=term();
+  while(t[p]==="+"||t[p]==="-"){const o=t[p++],r=term();v=o==="+"?v+r:v-r;}
+  return v;
+ }
+ const v=expr();
+ if(p<t.length)throw 0;
+ return v;
+}
+function recalc(){
+ for(const k in inp){
+  const v=calc(k,[]),i=inp[k];
+  i.className=typeof v==="string"?"err":"";
+  if(document.activeElement!==i)
+   i.value=typeof v==="string"?v:(Number.isInteger(v)?v:+v.toFixed(6));
+ }
+}
+build();recalc();
+</script>
+</body></html>
